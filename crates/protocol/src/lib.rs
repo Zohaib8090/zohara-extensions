@@ -102,7 +102,17 @@ mod tests {
     fn calls_are_named_by_api_version_and_name() {
         assert_eq!(split_call("overlay/1.show"), Some(("overlay", 1, "show")));
         assert_eq!(split_call("keys/12.release-all"), Some(("keys", 12, "release-all")));
-        for bad in ["overlay.show", "overlay/.show", "overlay/0.show", "overlay/01.show", "overlay/1", "/1.show", "a/1.", "A/1.b", ""] {
+        for bad in [
+            "overlay.show",
+            "overlay/.show",
+            "overlay/0.show",
+            "overlay/01.show",
+            "overlay/1",
+            "/1.show",
+            "a/1.",
+            "A/1.b",
+            "",
+        ] {
             assert_eq!(split_call(bad), None, "{bad}");
         }
     }
@@ -113,7 +123,11 @@ mod tests {
         assert_eq!(line(Message::Done { answer: 1, ok: Value::Null }), r#"{"answer":1,"ok":null}"#);
         let refused = Message::Refused { answer: 2, error: Error::new(Kind::NotNow, "no") };
         assert_eq!(line(refused.clone()), r#"{"answer":2,"error":{"kind":"not-now","message":"no"}}"#);
-        for m in [refused, Message::Done { answer: 1, ok: json!(1) }, Message::Event { event: "a/1.b".into(), with: json!({"c": 1}) }] {
+        for m in [
+            refused,
+            Message::Done { answer: 1, ok: json!(1) },
+            Message::Event { event: "a/1.b".into(), with: json!({"c": 1}) },
+        ] {
             assert_eq!(serde_json::from_str::<Message>(&line(m.clone())).unwrap(), m);
         }
         let call: Call = serde_json::from_str(r#"{"call":"keys/1.release-all"}"#).unwrap();

@@ -176,8 +176,8 @@ impl Hub {
 
     fn carry_out(&mut self, id: &str, call: Call, now: Instant) -> Result<Vec<Effect>, Error> {
         let named = split_call(&call.call);
-        let (api, version, name) =
-            named.ok_or_else(|| Error::invalid(format!("{:?} is not a call; they look like overlay/1.show", call.call)))?;
+        let (api, version, name) = named
+            .ok_or_else(|| Error::invalid(format!("{:?} is not a call; they look like overlay/1.show", call.call)))?;
         let r = self.running.get(id).expect("checked by the caller");
         if r.manifest.uses(api) != Some(version) {
             return Err(Error::invalid(format!("extension.json does not name {api} with version {version}")));
@@ -232,7 +232,8 @@ impl Hub {
     }
 
     fn code(press: &keys::Press) -> Result<u32, Error> {
-        keys::code(&press.key).ok_or_else(|| Error::invalid(format!("there is no key {:?}, or it cannot be pressed", press.key)))
+        keys::code(&press.key)
+            .ok_or_else(|| Error::invalid(format!("there is no key {:?}, or it cannot be pressed", press.key)))
     }
 
     fn press(&mut self, id: &str, press: keys::Press, now: Instant) -> Result<Vec<Effect>, Error> {

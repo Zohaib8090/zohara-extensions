@@ -1,0 +1,62 @@
+name: Test
+
+# Checks the code, and tries the built packages on two real desktops without a screen: Sway and KWin. It publishes nothing.
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  code:
+    name: The code
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev bubblewrap fonts-dejavu-core
+      # Ubuntu, unlike Arch, does not let a program make a sandbox without a rule for it
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  desktops:
+    name: The packages on real desktops
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+      # the sandbox makes namespaces of its own
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Arch
+        run: |
+          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu dbus sway grim kwin spectacle
+          useradd -m tester && chown -R tester .
+      - name: Build and install the packages
+        run: |
+          cd packaging
+          su tester -c 'makepkg --noconfirm'
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          zohara-extensions check /usr/share/zohara/extensions/os.zohara.touch-controls
+          su tester -c 'cd .. && cargo test --locked --no-run -p zohara-extensions --test live'
+      - name: On Sway
+        run: su tester -c 'bash tests/on-desktop.sh sway'
+      - name: On KWin
+        if: ${{ !cancelled() }}
+        run: su tester -c 'bash tests/on-desktop.sh kwin'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: packages-and-pictures
+          path: |
+            packaging/*.pkg.tar.zst
+            pictures/*

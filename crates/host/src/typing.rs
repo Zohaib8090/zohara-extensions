@@ -5,11 +5,11 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::time::Instant;
 
+use smithay_client_toolkit::dispatch2::Dispatch2;
 use smithay_client_toolkit::reexports::client::globals::GlobalList;
 use smithay_client_toolkit::reexports::client::protocol::wl_keyboard::{self, WlKeyboard};
 use smithay_client_toolkit::reexports::client::protocol::wl_seat::WlSeat;
 use smithay_client_toolkit::reexports::client::{Connection, Proxy, QueueHandle, WEnum};
-use smithay_client_toolkit::dispatch2::Dispatch2;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
     zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1, zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
 };
@@ -29,7 +29,14 @@ impl<I: Proxy> Dispatch2<I, Screen> for Silent {
 pub struct Layout;
 
 impl Dispatch2<WlKeyboard, Screen> for Layout {
-    fn event(&self, screen: &mut Screen, _: &WlKeyboard, event: wl_keyboard::Event, _: &Connection, _: &QueueHandle<Screen>) {
+    fn event(
+        &self,
+        screen: &mut Screen,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &Connection,
+        _: &QueueHandle<Screen>,
+    ) {
         if let wl_keyboard::Event::Keymap { format: WEnum::Value(wl_keyboard::KeymapFormat::XkbV1), fd, size } = event
             && let Some(typing) = &mut screen.typing
         {
@@ -46,7 +53,6 @@ pub enum Typing {
 
 pub struct Virtual {
     manager: ZwpVirtualKeyboardManagerV1,
-    seat: Option<WlSeat>,
     /// Made with the first key: until then the desktop does not have one more keyboard.
     keyboard: Option<ZwpVirtualKeyboardV1>,
     layout: Option<Vec<u8>>,
@@ -61,7 +67,6 @@ impl Typing {
             let found = match part.as_str() {
                 "virtual-keyboard" => Self::Virtual(Virtual {
                     manager: globals.bind(qh, 1..=1, Silent).ok()?,
-                    seat: None,
                     keyboard: None,
                     layout: None,
                     held: BTreeSet::new(),
@@ -81,17 +86,13 @@ impl Typing {
         })
     }
 
-    pub fn seat(&mut self, seat: &WlSeat) {
-        if let Self::Virtual(v) = self {
-            v.seat.get_or_insert_with(|| seat.clone());
-        }
-    }
-
     fn layout(&mut self, fd: OwnedFd, size: u32) {
         let Self::Virtual(v) = self else { return };
         let mut text = vec![0; size as usize];
         let mut file = std::fs::File::from(fd);
-        if file.seek(SeekFrom::Start(0)).and_then(|_| file.read_exact(&mut text)).is_err() || v.layout.as_ref() == Some(&text) {
+        if file.seek(SeekFrom::Start(0)).and_then(|_| file.read_exact(&mut text)).is_err()
+            || v.layout.as_ref() == Some(&text)
+        {
             return;
         }
         v.layout = Some(text);
@@ -101,9 +102,9 @@ impl Typing {
         }
     }
 
-    pub fn key(&mut self, code: u32, down: bool, qh: &QueueHandle<Screen>) {
+    pub fn key(&mut self, code: u32, down: bool, seat: Option<&WlSeat>, qh: &QueueHandle<Screen>) {
         match self {
-            Self::Virtual(v) => v.key(code, down, qh),
+            Self::Virtual(v) => v.key(code, down, seat, qh),
             Self::Kde(fake) => fake.keyboard_key(code, u32::from(down)),
         }
     }
@@ -121,7 +122,11 @@ fn usual_layout() -> Option<Vec<u8>> {
 
 /// The bits for the modifiers that are held, as every ordinary keymap has them.
 fn modifiers(held: &BTreeSet<u32>) -> u32 {
-    [(keys::SHIFT, 1), (keys::CTRL, 4), (keys::ALT, 8)].iter().filter(|(key, _)| held.contains(key)).map(|(_, bit)| bit).sum()
+    [(keys::SHIFT, 1), (keys::CTRL, 4), (keys::ALT, 8)]
+        .iter()
+        .filter(|(key, _)| held.contains(key))
+        .map(|(_, bit)| bit)
+        .sum()
 }
 
 impl Virtual {
@@ -137,15 +142,19 @@ impl Virtual {
         }
     }
 
-    fn key(&mut self, code: u32, down: bool, qh: &QueueHandle<Screen>) {
+    fn key(&mut self, code: u32, down: bool, seat: Option<&WlSeat>, qh: &QueueHandle<Screen>) {
         if self.keyboard.is_none() {
-            let Some(seat) = &self.seat else { return };
+            let Some(seat) = seat else { return };
             self.keyboard = Some(self.manager.create_virtual_keyboard(seat, qh, Silent));
             self.send_layout();
         }
         let Some(keyboard) = &self.keyboard else { return };
         let before = modifiers(&self.held);
-        if down { self.held.insert(code) } else { self.held.remove(&code) };
+        if down {
+            self.held.insert(code)
+        } else {
+            self.held.remove(&code)
+        };
         let after = modifiers(&self.held);
         keyboard.key(self.start.elapsed().as_millis() as u32, code, u32::from(down));
         if before != after {

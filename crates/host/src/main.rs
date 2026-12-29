@@ -31,7 +31,9 @@ fn options() -> Result<Options, String> {
         match arg.as_str() {
             "--apis" => found.apis = Some(path()?),
             "--extensions" => found.extensions = path()?,
-            _ if arg.starts_with('-') && !matches!(arg.as_str(), "--help" | "--version") => return Err(format!("there is no {arg}")),
+            _ if arg.starts_with('-') && !matches!(arg.as_str(), "--help" | "--version") => {
+                return Err(format!("there is no {arg}"));
+            }
             _ => found.words.push(arg),
         }
     }

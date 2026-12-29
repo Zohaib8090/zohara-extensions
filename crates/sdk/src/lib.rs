@@ -153,6 +153,9 @@ mod tests {
         zohara.press("W").unwrap();
         zohara.release_all().unwrap();
         let sent = String::from_utf8(out).unwrap();
-        assert_eq!(sent, "{\"id\":1,\"call\":\"keys/1.press\",\"with\":{\"key\":\"W\"}}\n{\"id\":2,\"call\":\"keys/1.release-all\"}\n");
+        assert_eq!(
+            sent,
+            "{\"id\":1,\"call\":\"keys/1.press\",\"with\":{\"key\":\"W\"}}\n{\"id\":2,\"call\":\"keys/1.release-all\"}\n"
+        );
     }
 }

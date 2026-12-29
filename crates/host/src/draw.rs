@@ -75,14 +75,22 @@ fn icon(which: Icon, (cx, cy): (f32, f32), size: f32) -> Option<Path> {
             &[(-0.7, -0.3), (-1.0, 0.0), (-0.7, 0.3)],
             &[(0.7, -0.3), (1.0, 0.0), (0.7, 0.3)],
         ]),
-        Icon::Menu => lines(&[&[(-0.8, -0.55), (0.8, -0.55)], &[(-0.8, 0.0), (0.8, 0.0)], &[(-0.8, 0.55), (0.8, 0.55)]]),
+        Icon::Menu => {
+            lines(&[&[(-0.8, -0.55), (0.8, -0.55)], &[(-0.8, 0.0), (0.8, 0.0)], &[(-0.8, 0.55), (0.8, 0.55)]])
+        }
         Icon::Close => lines(&[&[(-0.6, -0.6), (0.6, 0.6)], &[(0.6, -0.6), (-0.6, 0.6)]]),
     }
     p.finish()
 }
 
 /// Draws the controls for a screen of `size` onto empty pixels, `scale` of them to a unit.
-pub fn controls(pixels: &mut PixmapMut<'_>, controls: &[Control], size: (f64, f64), scale: i32, font: Option<&FontVec>) {
+pub fn controls(
+    pixels: &mut PixmapMut<'_>,
+    controls: &[Control],
+    size: (f64, f64),
+    scale: i32,
+    font: Option<&FontVec>,
+) {
     let s = scale as f32;
     for c in controls {
         let (x, y, w, h) = c.place(size);
@@ -91,9 +99,7 @@ pub fn controls(pixels: &mut PixmapMut<'_>, controls: &[Control], size: (f64, f6
         let line = 1.5 * s;
         let half = line / 2.0;
         let shape = match c.shape {
-            Shape::Circle => {
-                Rect::from_xywh(x + half, y + half, w - line, h - line).and_then(PathBuilder::from_oval)
-            }
+            Shape::Circle => Rect::from_xywh(x + half, y + half, w - line, h - line).and_then(PathBuilder::from_oval),
             Shape::Box => rounded(x + half, y + half, w - line, h - line, (w.min(h) * 0.22).min(14.0 * s)),
         };
         let Some(shape) = shape else { continue };
@@ -101,7 +107,13 @@ pub fn controls(pixels: &mut PixmapMut<'_>, controls: &[Control], size: (f64, f6
         pixels.fill_path(&shape, &paint(fill, c.opacity), FillRule::Winding, none, None);
         // the edge and the label stay readable on a control that is nearly clear
         let strong = c.opacity * 0.5 + 0.5;
-        pixels.stroke_path(&shape, &paint(edge, strong * 0.7), &Stroke { width: line, ..Stroke::default() }, none, None);
+        pixels.stroke_path(
+            &shape,
+            &paint(edge, strong * 0.7),
+            &Stroke { width: line, ..Stroke::default() },
+            none,
+            None,
+        );
         let middle = (x + w / 2.0, y + h / 2.0);
         if let Some(which) = c.icon {
             let size = w.min(h) * 0.2;
@@ -121,7 +133,15 @@ pub fn controls(pixels: &mut PixmapMut<'_>, controls: &[Control], size: (f64, f6
 }
 
 /// Text around a middle, as large as fits in `room`.
-fn label(pixels: &mut PixmapMut<'_>, font: &FontVec, text: &str, middle: (f32, f32), room: (f32, f32), ink: Rgb, alpha: f64) {
+fn label(
+    pixels: &mut PixmapMut<'_>,
+    font: &FontVec,
+    text: &str,
+    middle: (f32, f32),
+    room: (f32, f32),
+    ink: Rgb,
+    alpha: f64,
+) {
     let width = |size: f32| {
         let f = font.as_scaled(PxScale::from(size));
         text.chars().map(|c| f.h_advance(f.glyph_id(c))).sum::<f32>()

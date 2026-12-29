@@ -74,7 +74,8 @@ fn runtime_folder() -> Result<PathBuf, String> {
 /// Held for as long as this program runs, so that there is only one.
 fn only_one(folder: &Path) -> Result<std::fs::File, String> {
     let file = std::fs::File::create(folder.join("lock")).map_err(|e| e.to_string())?;
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|_| "it is running already")?;
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+        .map_err(|_| "it is running already")?;
     Ok(file)
 }
 
@@ -148,7 +149,11 @@ pub fn run(setup: Setup) -> Result<(), String> {
 fn watch(setup: &Setup) -> Result<OwnedFd, String> {
     use inotify::{CreateFlags, WatchFlags};
     let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).map_err(|e| e.to_string())?;
-    let what = WatchFlags::CLOSE_WRITE | WatchFlags::MOVED_TO | WatchFlags::MOVED_FROM | WatchFlags::DELETE | WatchFlags::CREATE;
+    let what = WatchFlags::CLOSE_WRITE
+        | WatchFlags::MOVED_TO
+        | WatchFlags::MOVED_FROM
+        | WatchFlags::DELETE
+        | WatchFlags::CREATE;
     // the folder and not the file: a file that is written anew is another file
     if let Some(folder) = setup.choices.as_deref().and_then(Path::parent) {
         inotify::add_watch(&fd, folder, what).map_err(|e| format!("{}: {e}", folder.display()))?;
@@ -265,9 +270,9 @@ impl Host {
         let printed = state.join("zohara/extensions").join(format!("{id}.log"));
         let runner = Runner::start(&found.folder, &keeps, &m.run, &printed)?;
         let line = runner.line().map_err(|e| e.to_string())?;
-        let source = self.handle.insert_source(Generic::new(line, Interest::READ, Mode::Level), move |_, _, host| {
-            Ok(host.listen_to(&id))
-        });
+        let source = self
+            .handle
+            .insert_source(Generic::new(line, Interest::READ, Mode::Level), move |_, _, host| Ok(host.listen_to(&id)));
         Ok(Process { runner, source: source.map_err(|e| e.error.to_string())? })
     }
 
@@ -392,15 +397,18 @@ impl Host {
 
     /// For Settings to show. Written beside and moved, so that nobody reads half of it.
     fn write_status(&self) {
-        let extensions: BTreeMap<&String, Value> = (self.stopped.iter().map(|(id, why)| (id, json!({"running": false, "why": why}))))
-            .chain(self.processes.keys().map(|id| (id, json!({"running": true}))))
-            .collect();
+        let extensions: BTreeMap<&String, Value> =
+            (self.stopped.iter().map(|(id, why)| (id, json!({"running": false, "why": why}))))
+                .chain(self.processes.keys().map(|id| (id, json!({"running": true}))))
+                .collect();
         let apis: BTreeMap<String, &Option<String>> =
             self.answered.iter().map(|((api, version), by)| (format!("{api}/{version}"), by)).collect();
         let status = json!({"format": 1, "extensions": extensions, "apis": apis});
         let written = runtime_folder().and_then(|folder| {
             let new = folder.join("status.new");
-            std::fs::write(&new, status.to_string()).and_then(|()| std::fs::rename(&new, folder.join("status.json"))).map_err(|e| e.to_string())
+            std::fs::write(&new, status.to_string())
+                .and_then(|()| std::fs::rename(&new, folder.join("status.json")))
+                .map_err(|e| e.to_string())
         });
         if let Err(e) = written {
             log(&format!("could not write the status: {e}"));

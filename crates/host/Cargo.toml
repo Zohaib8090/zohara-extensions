@@ -22,5 +22,12 @@ wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 xkbcommon = { version = "0.8", default-features = false }
 zohara-extension-protocol.workspace = true
 
+[dev-dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols-misc = { version = "0.3", features = ["client", "server"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client", "server"] }
+wayland-server = "0.31"
+
 [lints]
 workspace = true

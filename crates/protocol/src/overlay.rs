@@ -190,7 +190,8 @@ mod tests {
         assert!(change(|c| c.label = "Type your password".into()).is_err());
         assert!(change(|c| c.id.clear()).is_err());
         assert!(scene(vec![ok.clone(), ok.clone()]).check(full_hd).is_err(), "the same id twice");
-        let many = |n: usize, size: f64| scene((0..n).map(|i| Control::circle(&i.to_string(), 0.5, 0.5, size)).collect());
+        let many =
+            |n: usize, size: f64| scene((0..n).map(|i| Control::circle(&i.to_string(), 0.5, 0.5, size)).collect());
         assert!(many(65, 24.0).check(full_hd).is_err());
         assert!(many(5, 400.0).check(full_hd).is_ok());
         assert!(many(6, 400.0).check(full_hd).is_err(), "more than 40% of the screen");

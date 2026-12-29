@@ -11,7 +11,9 @@ use smithay_client_toolkit::{
     reexports::client::{
         Connection, EventQueue, QueueHandle,
         globals::registry_queue_init,
-        protocol::{wl_output, wl_pointer::WlPointer, wl_seat::WlSeat, wl_shm, wl_surface::WlSurface, wl_touch::WlTouch},
+        protocol::{
+            wl_output, wl_pointer::WlPointer, wl_seat::WlSeat, wl_shm, wl_surface::WlSurface, wl_touch::WlTouch,
+        },
     },
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
@@ -30,9 +32,9 @@ use smithay_client_toolkit::{
 };
 use zohara_extension_protocol::overlay::{Control, Shape, Touch};
 
+use crate::draw;
 use crate::hub::Finger;
 use crate::typing::{Layout, Typing};
-use crate::draw;
 
 /// The mouse counts as one more finger.
 const MOUSE: u32 = 1000;
@@ -80,7 +82,9 @@ pub type Answered = BTreeMap<(String, u32), Option<String>>;
 
 impl Screen {
     /// Connects to the desktop. `parts` gives what `api.json` lists for a version of an API.
-    pub fn connect(parts: impl Fn(&str, u32) -> Vec<String>) -> Result<(Connection, EventQueue<Self>, Self, Answered), String> {
+    pub fn connect(
+        parts: impl Fn(&str, u32) -> Vec<String>,
+    ) -> Result<(Connection, EventQueue<Self>, Self, Answered), String> {
         let connection = Connection::connect_to_env().map_err(|e| format!("there is no Wayland desktop: {e}"))?;
         let (globals, queue) = registry_queue_init::<Self>(&connection).map_err(|e| e.to_string())?;
         let qh = queue.handle();
@@ -141,8 +145,9 @@ impl Screen {
     }
 
     pub fn key(&mut self, code: u32, down: bool) {
+        let seat = self.seats.seats().next();
         if let Some(typing) = &mut self.typing {
-            typing.key(code, down, &self.qh);
+            typing.key(code, down, seat.as_ref(), &self.qh);
         }
     }
 
@@ -152,14 +157,21 @@ impl Screen {
         if let Ok(nowhere) = Region::new(&self.compositor) {
             surface.set_input_region(Some(nowhere.wl_region()));
         }
-        let layer =
-            self.layers.as_ref()?.create_layer_surface(&self.qh, surface, Layer::Overlay, Some("zohara-extension"), None);
+        let layer = self.layers.as_ref()?.create_layer_surface(
+            &self.qh,
+            surface,
+            Layer::Overlay,
+            Some("zohara-extension"),
+            None,
+        );
         layer.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         // over the taskbar too: a part of the screen is the same place whether the bar is there or not
         layer.set_exclusive_zone(-1);
         layer.commit();
-        let pool = SlotPool::new(4096, &self.shm).inspect_err(|e| eprintln!("zohara-extensions: no memory to draw in: {e}")).ok()?;
+        let pool = SlotPool::new(4096, &self.shm)
+            .inspect_err(|e| eprintln!("zohara-extensions: no memory to draw in: {e}"))
+            .ok()?;
         Some(Overlay { layer, pool, size: None, scale: 1, controls: Vec::new(), waiting: false, changed: false })
     }
 
@@ -266,7 +278,8 @@ fn is_on(c: &Control, size: (f64, f64), (x, y): (f64, f64)) -> bool {
 fn touchable(c: &Control, size: (f64, f64)) -> Vec<(i32, i32, i32, i32)> {
     const STRIP: f64 = 4.0;
     let (left, top, w, h) = c.place(size);
-    let whole = |x: f64, y: f64, w: f64, h: f64| (x.round() as i32, y.round() as i32, w.round() as i32, h.ceil() as i32);
+    let whole =
+        |x: f64, y: f64, w: f64, h: f64| (x.round() as i32, y.round() as i32, w.round() as i32, h.ceil() as i32);
     if c.shape == Shape::Box {
         return vec![whole(left, top, w, h)];
     }
@@ -318,7 +331,14 @@ impl LayerShellHandler for Screen {
         }
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface, new: LayerSurfaceConfigure, _: u32) {
+    fn configure(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        layer: &LayerSurface,
+        new: LayerSurfaceConfigure,
+        _: u32,
+    ) {
         let Some(id) = self.whose(layer.wl_surface()) else { return };
         let size = (new.new_size.0, new.new_size.1);
         if size.0 == 0 || size.1 == 0 {
@@ -359,11 +379,7 @@ impl SeatHandler for Screen {
         &mut self.seats
     }
 
-    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, seat: WlSeat) {
-        if let Some(typing) = &mut self.typing {
-            typing.seat(&seat);
-        }
-    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: WlSeat) {}
 
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: WlSeat, what: Capability) {
         match what {

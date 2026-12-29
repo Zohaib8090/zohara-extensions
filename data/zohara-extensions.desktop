@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Zohara Extensions
+Comment=Runs the extensions that are on in Settings
+Exec=/usr/bin/zohara-extensions run
+NoDisplay=true
+# KWin lets only programs that say so press keys
+X-KDE-Wayland-Interfaces=org_kde_kwin_fake_input

@@ -1,0 +1,36 @@
+# Maintainer: Zohaib Baig
+# Built by CI from a checkout: `cd packaging && makepkg`
+pkgbase=zohara-extensions
+pkgname=(zohara-extensions zohara-extension-touch-controls)
+pkgver=${_PKGVER:-0.1.0}
+pkgrel=1
+arch=(x86_64)
+url="https://github.com/Zohaib8090/zohara-extensions"
+license=("LicenseRef-MIT-No-AI")
+makedepends=(cargo libxkbcommon)
+options=(!debug)
+
+build() {
+  cd "$startdir/.."
+  cargo build --release --locked
+}
+
+package_zohara-extensions() {
+  pkgdesc="Runs Zohara Extensions, each in its own sandbox and with the permissions given in Settings"
+  depends=(bubblewrap libxkbcommon gcc-libs ttf-font)
+  cd "$startdir/.."
+  install -Dm755 target/release/zohara-extensions -t "$pkgdir/usr/bin/"
+  install -Dm644 data/api.json "$pkgdir/usr/share/zohara/extensions-api.json"
+  install -Dm644 data/zohara-extensions.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+package_zohara-extension-touch-controls() {
+  pkgdesc="Buttons and a stick on the touch screen that press the keys you choose"
+  depends=(zohara-extensions gcc-libs)
+  cd "$startdir/.."
+  local to="$pkgdir/usr/share/zohara/extensions/os.zohara.touch-controls"
+  install -Dm755 target/release/touch-controls -t "$to/"
+  install -Dm644 extensions/touch-controls/extension.json -t "$to/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

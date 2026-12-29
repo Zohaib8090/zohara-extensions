@@ -110,10 +110,17 @@ mod tests {
         assert_eq!(Layout::read(&file), layout);
         std::fs::write(&file, "{\"items\":[").unwrap();
         assert_eq!(Layout::read(&file), Layout::default());
-        std::fs::write(&file, r#"{"opacity":9,"items":[{"x":7,"y":0.5,"size":1,"does":{"keys":["W"]}},
-            {"x":0,"y":0,"size":60,"does":{"keys":["Super"]}}]}"#).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"opacity":9,"items":[{"x":7,"y":0.5,"size":1,"does":{"keys":["W"]}},
+            {"x":0,"y":0,"size":60,"does":{"keys":["Super"]}}]}"#,
+        )
+        .unwrap();
         let repaired = Layout::read(&file);
-        assert_eq!((repaired.items.len(), repaired.items[0].x, repaired.items[0].size, repaired.opacity), (1, 1.0, SMALL, 1.0));
+        assert_eq!(
+            (repaired.items.len(), repaired.items[0].x, repaired.items[0].size, repaired.opacity),
+            (1, 1.0, SMALL, 1.0)
+        );
         std::fs::remove_file(&file).unwrap();
     }
 }

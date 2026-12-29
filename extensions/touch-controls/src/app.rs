@@ -35,8 +35,15 @@ enum Page {
 /// What a finger is doing.
 #[derive(Debug, Clone, PartialEq)]
 enum Finger {
-    Holds { item: usize, keys: Vec<String> },
-    Drags { item: usize, from: (f64, f64), moved: bool },
+    Holds {
+        item: usize,
+        keys: Vec<String>,
+    },
+    Drags {
+        item: usize,
+        from: (f64, f64),
+        moved: bool,
+    },
     /// Something that happens when it lifts.
     Taps(String),
 }
@@ -153,7 +160,8 @@ impl App {
 
     fn choices(&self, n: usize) -> Vec<Control> {
         let Some(item) = self.layout.items.get(n) else { return Vec::new() };
-        let mut all = vec![Control::square("back", 0.5, 0.06, 90.0, 40.0).label("Back").look(Look::Pressed).opacity(0.9)];
+        let mut all =
+            vec![Control::square("back", 0.5, 0.06, 90.0, 40.0).label("Back").look(Look::Pressed).opacity(0.9)];
         if let Does::Stick(keys) = &item.does {
             for (id, label, x, these) in [("wasd", "W A S D", 0.38, wasd()), ("arrows", "Arrow keys", 0.62, arrows())] {
                 let look = if *keys == these { Look::Marked } else { Look::Plain };
@@ -180,7 +188,8 @@ impl App {
     }
 
     pub fn down(&mut self, t: &Touch) -> Vec<Do> {
-        let item = t.control.strip_prefix("item-").and_then(|n| n.parse().ok()).filter(|n| *n < self.layout.items.len());
+        let item =
+            t.control.strip_prefix("item-").and_then(|n| n.parse().ok()).filter(|n| *n < self.layout.items.len());
         let Some(item) = item else {
             self.fingers.insert(t.touch, Finger::Taps(t.control.clone()));
             return Vec::new();
@@ -221,7 +230,8 @@ impl App {
 
     /// Releases these, but for what another finger still holds. Letting go goes backwards: Ctrl after C.
     fn let_go<'a>(&self, keys: impl DoubleEndedIterator<Item = &'a String>) -> Vec<Do> {
-        let held = |key: &String| self.fingers.values().any(|f| matches!(f, Finger::Holds { keys, .. } if keys.contains(key)));
+        let held =
+            |key: &String| self.fingers.values().any(|f| matches!(f, Finger::Holds { keys, .. } if keys.contains(key)));
         keys.rev().filter(|key| !held(key)).cloned().map(Do::Release).collect()
     }
 

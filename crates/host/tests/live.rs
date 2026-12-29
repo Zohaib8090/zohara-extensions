@@ -1,0 +1,260 @@
+//! The same on a real desktop: Sway, KWin or whatever `WAYLAND_DISPLAY` is. A window has the keyboard, something presses a control of the
+//! touch controls, and the window has to get the key.
+//!
+//! Not run by itself: `cargo test --test live -- --ignored --nocapture`, with `ZOHARA_EXTENSIONS` as the installed program and `ZOHARA_TRY` as the
+//! folder of the touch controls. `ZOHARA_PICTURE` is a command that takes a picture of the screen.
+
+use std::os::fd::AsFd;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use wayland_client::globals::{GlobalList, GlobalListContents, registry_queue_init};
+use wayland_client::protocol::{
+    wl_buffer::WlBuffer,
+    wl_compositor::WlCompositor,
+    wl_keyboard::{self, WlKeyboard},
+    wl_output::{self, WlOutput},
+    wl_registry::{self, WlRegistry},
+    wl_seat::{self, WlSeat},
+    wl_shm::{self, WlShm},
+    wl_shm_pool::WlShmPool,
+    wl_surface::WlSurface,
+};
+use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop};
+use wayland_protocols::xdg::shell::client::{
+    xdg_surface::{self, XdgSurface},
+    xdg_toplevel::XdgToplevel,
+    xdg_wm_base::{self, XdgWmBase},
+};
+use wayland_protocols_plasma::fake_input::client::org_kde_kwin_fake_input::OrgKdeKwinFakeInput;
+use wayland_protocols_wlr::virtual_pointer::v1::client::{
+    zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1, zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
+};
+
+#[derive(Default)]
+struct State {
+    size: (u32, u32),
+    drawn: bool,
+    has_keyboard: bool,
+    keyboard: Option<WlKeyboard>,
+    keys: Vec<(u32, bool)>,
+    shift: bool,
+    buffer: Option<(WlSurface, WlBuffer)>,
+}
+
+impl Dispatch<WlRegistry, GlobalListContents> for State {
+    fn event(
+        _: &mut Self,
+        _: &WlRegistry,
+        _: wl_registry::Event,
+        _: &GlobalListContents,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+delegate_noop!(State: ignore WlCompositor);
+delegate_noop!(State: ignore WlShm);
+delegate_noop!(State: ignore WlShmPool);
+delegate_noop!(State: ignore WlBuffer);
+delegate_noop!(State: ignore WlSurface);
+delegate_noop!(State: ignore XdgToplevel);
+delegate_noop!(State: ignore OrgKdeKwinFakeInput);
+delegate_noop!(State: ignore ZwlrVirtualPointerManagerV1);
+delegate_noop!(State: ignore ZwlrVirtualPointerV1);
+
+impl Dispatch<XdgWmBase, ()> for State {
+    fn event(_: &mut Self, base: &XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            base.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<XdgSurface, ()> for State {
+    fn event(
+        state: &mut Self,
+        xdg: &XdgSurface,
+        event: xdg_surface::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            xdg.ack_configure(serial);
+            if let Some((surface, buffer)) = &state.buffer {
+                surface.attach(Some(buffer), 0, 0);
+                surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+                surface.commit();
+                state.drawn = true;
+            }
+        }
+    }
+}
+
+impl Dispatch<WlOutput, ()> for State {
+    fn event(state: &mut Self, _: &WlOutput, event: wl_output::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_output::Event::Mode { width, height, .. } = event {
+            state.size = (width as u32, height as u32);
+        }
+    }
+}
+
+impl Dispatch<WlSeat, ()> for State {
+    fn event(state: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = event {
+            let has = c.contains(wl_seat::Capability::Keyboard);
+            if has && state.keyboard.is_none() {
+                state.keyboard = Some(seat.get_keyboard(qh, ()));
+            }
+        }
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &WlKeyboard,
+        event: wl_keyboard::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_keyboard::Event::Enter { .. } => state.has_keyboard = true,
+            wl_keyboard::Event::Leave { .. } => state.has_keyboard = false,
+            wl_keyboard::Event::Key { key, state: down, .. } => {
+                state.keys.push((key, down == WEnum::Value(wl_keyboard::KeyState::Pressed)));
+            }
+            wl_keyboard::Event::Modifiers { mods_depressed, .. } => state.shift = mods_depressed & 1 == 1,
+            _ => {}
+        }
+    }
+}
+
+/// Something that presses on the screen the way a person does.
+enum Hand {
+    Touch(OrgKdeKwinFakeInput),
+    Mouse(ZwlrVirtualPointerV1),
+}
+
+impl Hand {
+    fn find(globals: &GlobalList, seat: &WlSeat, qh: &QueueHandle<State>) -> Self {
+        if let Ok(fake) = globals.bind::<OrgKdeKwinFakeInput, _, _>(qh, 4..=4, ()) {
+            fake.authenticate("Test".into(), "Test".into());
+            return Self::Touch(fake);
+        }
+        let mouse: ZwlrVirtualPointerManagerV1 = globals.bind(qh, 1..=2, ()).expect("a way to touch the screen");
+        Self::Mouse(mouse.create_virtual_pointer(Some(seat), qh, ()))
+    }
+
+    fn down(&self, (x, y): (f64, f64), size: (u32, u32)) {
+        match self {
+            Self::Touch(t) => {
+                t.touch_down(0, x, y);
+                t.touch_frame();
+            }
+            Self::Mouse(m) => {
+                m.motion_absolute(0, x as u32, y as u32, size.0, size.1);
+                m.frame();
+                m.button(0, 0x110, wayland_client::protocol::wl_pointer::ButtonState::Pressed);
+                m.frame();
+            }
+        }
+    }
+
+    fn up(&self) {
+        match self {
+            Self::Touch(t) => {
+                t.touch_up(0);
+                t.touch_frame();
+            }
+            Self::Mouse(m) => {
+                m.button(0, 0x110, wayland_client::protocol::wl_pointer::ButtonState::Released);
+                m.frame();
+            }
+        }
+    }
+}
+
+struct Host(Child);
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        let _ = Command::new("kill").arg(self.0.id().to_string()).status();
+        let _ = self.0.wait();
+    }
+}
+
+#[track_caller]
+fn wait(queue: &mut EventQueue<State>, state: &mut State, what: &str, is: impl Fn(&State) -> bool) {
+    let until = Instant::now() + Duration::from_secs(8);
+    while !is(state) {
+        assert!(Instant::now() < until, "waited in vain: {what}. Keys: {:?}", state.keys);
+        queue.roundtrip(state).unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+#[ignore = "needs a desktop"]
+fn a_real_desktop_passes_the_keys_on() {
+    let connection = Connection::connect_to_env().unwrap();
+    let (globals, mut queue) = registry_queue_init::<State>(&connection).unwrap();
+    let (qh, mut state) = (queue.handle(), State::default());
+    let compositor: WlCompositor = globals.bind(&qh, 4..=5, ()).unwrap();
+    let base: XdgWmBase = globals.bind(&qh, 1..=1, ()).unwrap();
+    let shm: WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
+    let seat: WlSeat = globals.bind(&qh, 1..=5, ()).unwrap();
+    let _output: WlOutput = globals.bind(&qh, 1..=2, ()).unwrap();
+    let hand = Hand::find(&globals, &seat, &qh);
+
+    // a window that the person is using
+    const SIDE: i32 = 400;
+    let file = std::fs::File::from(rustix::fs::memfd_create("window", rustix::fs::MemfdFlags::CLOEXEC).unwrap());
+    file.set_len(4 * (SIDE * SIDE) as u64).unwrap();
+    let pool = shm.create_pool(file.as_fd(), 4 * SIDE * SIDE, &qh, ());
+    let buffer = pool.create_buffer(0, SIDE, SIDE, 4 * SIDE, wl_shm::Format::Xrgb8888, &qh, ());
+    let surface = compositor.create_surface(&qh, ());
+    let xdg = base.get_xdg_surface(&surface, &qh, ());
+    let _top = xdg.get_toplevel(&qh, ());
+    state.buffer = Some((surface.clone(), buffer));
+    surface.commit();
+    wait(&mut queue, &mut state, "the window", |s| s.drawn && s.size.0 > 0);
+
+    let program = std::env::var("ZOHARA_EXTENSIONS").unwrap_or(env!("CARGO_BIN_EXE_zohara-extensions").into());
+    let mut command = Command::new(program);
+    command.arg("try").arg(std::env::var("ZOHARA_TRY").expect("the folder of the touch controls"));
+    if let Ok(apis) = std::env::var("ZOHARA_APIS") {
+        command.arg("--apis").arg(apis);
+    }
+    let _host = Host(command.spawn().unwrap());
+    std::thread::sleep(Duration::from_millis(1500));
+    if let Ok(picture) = std::env::var("ZOHARA_PICTURE") {
+        assert!(Command::new("sh").arg("-c").arg(picture).status().unwrap().success());
+    }
+
+    let at = |x: f64, y: f64| (x * f64::from(state.size.0), y * f64::from(state.size.1));
+    let (space, shift, size) = (at(0.93, 0.80), at(0.05, 0.50), state.size);
+    // a desktop without a keyboard has one only once the first key is there, and that key is then missed
+    hand.down(space, size);
+    wait(&mut queue, &mut state, "the window has the keyboard", |s| s.has_keyboard);
+    hand.up();
+    queue.roundtrip(&mut state).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    queue.roundtrip(&mut state).unwrap();
+    state.keys.clear();
+
+    for (place, key, name) in [(space, 57, "Space"), (shift, 42, "Shift")] {
+        hand.down(place, size);
+        wait(&mut queue, &mut state, &format!("{name} goes down"), |s| s.keys == [(key, true)]);
+        if key == 42 {
+            wait(&mut queue, &mut state, "Shift is a modifier", |s| s.shift);
+        }
+        hand.up();
+        wait(&mut queue, &mut state, &format!("{name} goes up"), |s| s.keys == [(key, true), (key, false)]);
+        assert!(state.has_keyboard, "touching a control must not take the keyboard from the window");
+        state.keys.clear();
+    }
+    wait(&mut queue, &mut state, "no modifier stays", |s| !s.shift);
+}
