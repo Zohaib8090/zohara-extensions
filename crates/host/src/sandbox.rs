@@ -24,7 +24,10 @@ pub fn arguments(root: &Path, folder: &Path, keeps: &Path, run: &str, language: 
             add(&[&"--ro-bind", &here, &there]);
         }
     }
-    add(&[&"--ro-bind-try", &root.join("etc/ld.so.cache"), &"/etc/ld.so.cache"]);
+    // where to find libraries; and on Debian some programs in /usr are links to here
+    for name in ["etc/ld.so.cache", "etc/alternatives"] {
+        add(&[&"--ro-bind-try", &root.join(name), &Path::new("/").join(name)]);
+    }
     add(&[&"--proc", &"/proc", &"--dev", &"/dev", &"--tmpfs", &"/tmp"]);
     add(&[&"--ro-bind", &folder, &"/app", &"--bind", &keeps, &"/data", &"--chdir", &"/data"]);
     add(&[&"--setenv", &"PATH", &"/usr/bin", &"--setenv", &"HOME", &"/data"]);
@@ -65,7 +68,7 @@ mod tests {
     fn it_sees_nothing_of_the_person() {
         assert_eq!(inside("ls /"), "app\nbin\ndata\ndev\netc\nlib\nlib64\nproc\nsbin\ntmp\nusr");
         assert_eq!(inside("ls /home /root /run /var 2>/dev/null | wc -l"), "0");
-        assert_eq!(inside("ls /etc"), "ld.so.cache");
+        assert_eq!(inside("ls /etc | grep -v alternatives"), "ld.so.cache");
         assert_eq!(inside("echo \"$SECRET$WAYLAND_DISPLAY$XDG_RUNTIME_DIR$DBUS_SESSION_BUS_ADDRESS\""), "");
     }
 
