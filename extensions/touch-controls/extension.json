@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "os.zohara.touch-controls",
+  "name": "Touch controls",
+  "summary": "Buttons and a stick on the touch screen that press the keys you choose",
+  "publisher": "Zohara",
+  "version": "0.1.0",
+  "run": "touch-controls",
+  "needs": { "overlay": 1, "keys": 1 }
+}

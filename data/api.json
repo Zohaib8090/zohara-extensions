@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "about": "Which part of the system answers each API. The first one in a list that the desktop offers is used; * is for every other desktop. See docs/API.md.",
+  "apis": {
+    "overlay": {
+      "permission": {
+        "title": "Show controls on the screen",
+        "explain": "Draws buttons over your programs and hears touches on them. It cannot see anything else on the screen"
+      },
+      "versions": {
+        "1": { "*": ["layer-shell"] }
+      }
+    },
+    "keys": {
+      "permission": {
+        "title": "Press keys",
+        "explain": "Presses keys in the program you are using, while your finger is on one of its buttons. Allow this only for extensions you trust: with keys, commands can be typed too"
+      },
+      "versions": {
+        "1": { "KDE": ["kde-fake-input", "virtual-keyboard"], "*": ["virtual-keyboard"] }
+      }
+    }
+  }
+}

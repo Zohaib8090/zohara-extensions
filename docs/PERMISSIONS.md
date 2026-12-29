@@ -35,7 +35,7 @@ This is the strongest one here. **Whoever can press keys can type a command into
 | Could try to | What stops it |
 | --- | --- |
 | Type while you are not looking | Keys only work while your finger is on its control |
-| Type a whole command in one touch | Eight keys for each touch |
+| Type a whole command in one touch | Four different keys for each touch |
 | Type on the lock screen | The lock screen is above every control, so there is no touch, and without a touch no key |
 | Leave a key stuck | The host remembers what is held and releases it |
 | Close the session or open a console | Super and the Ctrl+Alt combinations are refused |

@@ -103,8 +103,8 @@ Permission: `keys`. Presses keys in the program that is in use.
 Keys are named by where they are on a US keyboard: `A` to `Z`, `0` to `9`, `F1` to `F12`, `Up`, `Down`, `Left`, `Right`, `Enter`, `Space`, `Tab`,
 `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Shift`, `Ctrl`, `Alt`, `CapsLock`, and `-` `=` `[` `]` `;` `'` `` ` `` `\` `,` `.` `/`.
 
-**A key can only be pressed while a finger is on one of the extension's own controls**, or a quarter of a second after. One touch is good for eight keys.
-Otherwise the answer is `not-now`. This keeps an extension from typing by itself; a macro player would need another API, with its own permission.
+**A key can only be pressed while a finger is on one of the extension's own controls**, or a quarter of a second after. One touch is
+good for four different keys, pressed as often as you like: a stick needs four, and so does Ctrl+Shift+Alt with a key. Otherwise the answer is `not-now`. This keeps an extension from typing by itself; a macro player would need another API, with its own permission.
 
 Refused always: the Super key, and what Ctrl+Alt does with the function keys, Delete and Backspace.
 
