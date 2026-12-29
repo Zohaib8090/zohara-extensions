@@ -1,10 +1,16 @@
 # What is not decided, and what comes next
 
+## What was tried
+
+The tests put a finger on the touch controls, and a window gets the key: on a stand-in for the desktop, and with the installed packages on Sway and on KWin
+(Plasma's own compositor), each without a real screen. Not tried yet: a real touch screen, a whole Plasma session, a game, and Zohara's own desktop.
+
 ## Next
 
-1. **Keys on Zohara's own desktop.** Its compositor gives the virtual keyboard to its shell and the input method alone. It has to give it to the host too, on a
-   connection it hands over itself, the way it does for the shell's on-screen keyboard. Until then the touch controls show there, and say that keys are unavailable.
-2. **The package** in Zohara's software source, so that the switch in Settings can install it and the Store has something to show. The project has to be public for that.
+1. **Keys on Zohara's own desktop.** Its compositor gives the virtual keyboard to its shell and the input method alone (`may_send_keys` in
+   `compositor/src/session/input_method.rs`). It has to give it to this host too, on a connection that it hands over itself, the way it does for the
+   shell's on-screen keyboard. Until then the touch controls show there and say that keys are off.
+2. **The packages in Zohara's software source**, so that the switch in Settings can install the first one and the Store has something to show.
 3. **A real touch screen**, and real games.
 
 ## Not decided

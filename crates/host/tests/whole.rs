@@ -304,6 +304,22 @@ fn one_that_crashes_is_started_three_times_and_one_that_floods_is_stopped() {
     wait("their sandboxes are gone", || w.processes().len() == 1);
 }
 
+/// The example in the documentation, word for word.
+#[test]
+fn the_python_example_works() {
+    let page = std::fs::read_to_string(Path::new(REPOSITORY).join("docs/WRITE-ONE.md")).unwrap();
+    let example = page.split("```python\n").nth(1).unwrap().split("```").next().unwrap();
+    let mut w = World::new("python", true).with_script("org.example.hello", "");
+    std::fs::write(w.folder.join("extensions/org.example.hello/run"), example).unwrap();
+    w.allow("org.example.hello", &["overlay", "keys"]);
+    w.start();
+    wait("its button", || w.desktop.seen().shown == 1);
+    assert!(w.desktop.down(0, 0.9 * 1280.0, 0.8 * 720.0));
+    wait("Space goes down", || w.keys() == [(57, true)]);
+    w.desktop.up(0);
+    wait("Space goes up", || w.keys() == [(57, true), (57, false)]);
+}
+
 #[test]
 fn there_is_only_one_host() {
     let mut w = World::new("one", true);
