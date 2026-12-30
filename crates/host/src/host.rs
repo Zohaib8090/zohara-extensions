@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -79,6 +80,31 @@ fn only_one(folder: &Path) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
+/// On Zohara's own desktop only a program that the compositor started itself may press keys. So this one asks it to start another, and
+/// says whether that one runs now. An older compositor does not know the question; then this one goes on, without keys.
+fn started_by_the_desktop(runtime: &Path) -> bool {
+    // this is the one that it started
+    if std::env::var_os("WAYLAND_SOCKET").is_some() {
+        return false;
+    }
+    let display = std::env::var_os("WAYLAND_DISPLAY").map(PathBuf::from).and_then(|d| Some(d.file_name()?.to_owned()));
+    let (Some(display), Some(folder)) = (display, runtime.parent()) else { return false };
+    let mut name = std::ffi::OsString::from("zohara-control-");
+    name.push(display);
+    let asked = UnixDatagram::unbound().and_then(|s| s.send_to(b"extensions start", folder.join(name)));
+    if asked.is_err() {
+        return false;
+    }
+    let until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until {
+        if only_one(runtime).is_err() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    false
+}
+
 /// Runs until the main switch is off, or the desktop or a signal ends it.
 pub fn run(setup: Setup) -> Result<(), String> {
     let choices = match &setup.choices {
@@ -91,6 +117,12 @@ pub fn run(setup: Setup) -> Result<(), String> {
         return Ok(());
     }
     let runtime = runtime_folder()?;
+    // looked at first, so that a second one says that it is running, on every desktop
+    drop(only_one(&runtime)?);
+    if setup.choices.is_some() && started_by_the_desktop(&runtime) {
+        log("the desktop started it");
+        return Ok(());
+    }
     let _lock = only_one(&runtime)?;
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let parts = |api: &str, version| setup.apis.parts(api, version, &desktops).unwrap_or_default().to_vec();

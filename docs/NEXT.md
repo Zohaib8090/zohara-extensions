@@ -7,9 +7,7 @@ The tests put a finger on the touch controls, and a window gets the key: on a st
 
 ## Next
 
-1. **Keys on Zohara's own desktop.** Its compositor gives the virtual keyboard to its shell and the input method alone (`may_send_keys` in
-   `compositor/src/session/input_method.rs`). It has to give it to this host too, on a connection that it hands over itself, the way it does for the
-   shell's on-screen keyboard. Until then the touch controls show there and say that keys are off.
+1. **Keys on Zohara's own desktop** need the branch `extension-keys` of `zohara-desktop`. An older one shows the controls, and says at the top that keys are off.
 2. **The packages in Zohara's software source**, so that the switch in Settings can install the first one and the Store has something to show.
 3. **A real touch screen**, and real games.
 

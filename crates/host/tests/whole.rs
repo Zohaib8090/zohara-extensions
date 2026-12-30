@@ -357,6 +357,40 @@ fn the_python_example_works() {
     wait("Space goes up", || w.keys() == [(57, true), (57, false)]);
 }
 
+/// Zohara's own desktop gives keys only to a program that it started itself.
+#[test]
+fn it_asks_zoharas_desktop_to_start_it() {
+    let mut w = World::new("asks", true).with_touch_controls();
+    let control = std::os::unix::net::UnixDatagram::bind(w.folder.join("run/zohara-control-wayland-0")).unwrap();
+    control.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    w.allow(TOUCH, &["overlay", "keys"]);
+    let mut asking = w.command().spawn().unwrap();
+    let mut line = [0; 64];
+    let n = control.recv(&mut line).unwrap();
+    assert_eq!(&line[..n], b"extensions start");
+    // what the desktop does with it: another one, on a connection of its own as its standard input
+    let own = std::os::unix::net::UnixStream::connect(w.folder.join("run/wayland-0")).unwrap();
+    let mut command = w.command();
+    command.env_remove("WAYLAND_DISPLAY").env("WAYLAND_SOCKET", "0").stdin(std::os::fd::OwnedFd::from(own));
+    w.host = Some(command.spawn().unwrap());
+    assert!(asking.wait().unwrap().success(), "the first one ends, content");
+    wait("the controls", || w.desktop.seen().shown == 1);
+    w.desktop.down(0, SPACE.0, SPACE.1);
+    wait("Space goes down", || w.keys() == [(57, true)]);
+    control.set_nonblocking(true).unwrap();
+    assert!(control.recv(&mut line).is_err(), "the second one does not ask again");
+}
+
+/// One that does not know the question leaves it as it was: controls, and whatever keys there are.
+#[test]
+fn an_older_desktop_does_not_answer() {
+    let mut w = World::new("older", false).with_touch_controls();
+    let _control = std::os::unix::net::UnixDatagram::bind(w.folder.join("run/zohara-control-wayland-0")).unwrap();
+    w.allow(TOUCH, &["overlay", "keys"]);
+    w.start();
+    wait("the controls", || w.desktop.seen().shown == 1);
+}
+
 #[test]
 fn there_is_only_one_host() {
     let mut w = World::new("one", true);

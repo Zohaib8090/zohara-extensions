@@ -35,7 +35,7 @@ up for it, or it becomes version 2. The tests in `crates/host/tests` say what ve
 | Name | What it is | Where it works |
 | --- | --- | --- |
 | `layer-shell` | `zwlr_layer_shell_v1` | Zohara's own desktop, Plasma, Sway and others |
-| `virtual-keyboard` | `zwp_virtual_keyboard_v1` | Sway and others. Zohara's own desktop keeps it for its shell ([NEXT](NEXT.md)) |
+| `virtual-keyboard` | `zwp_virtual_keyboard_v1` | Sway and others, and Zohara's own desktop, which gives it only to a program that it started itself. So on that desktop the host asks to be started: `extensions start` on the compositor's control socket |
 | `kde-fake-input` | `org_kde_kwin_fake_input` | Plasma |
 
 ## Lines

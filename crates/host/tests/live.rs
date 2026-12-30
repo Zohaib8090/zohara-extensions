@@ -2,7 +2,8 @@
 //! touch controls, and the window has to get the key.
 //!
 //! Not run by itself: `cargo test --test live -- --ignored --nocapture`, with `ZOHARA_EXTENSIONS` as the installed program and `ZOHARA_TRY` as the
-//! folder of the touch controls. `ZOHARA_PICTURE` is a command that takes a picture of the screen.
+//! folder of the touch controls. `ZOHARA_RUN` starts it as Settings does instead, with the choices in the settings file: Zohara's own desktop gives
+//! keys only to one that it started itself. `ZOHARA_OUTSIDE` is the desktop to press on when the one that is tested is a window there. `ZOHARA_PICTURE` is a command that takes a picture of the screen.
 
 use std::os::fd::AsFd;
 use std::process::{Child, Command};
@@ -207,7 +208,25 @@ fn a_real_desktop_passes_the_keys_on() {
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
     let seat: WlSeat = globals.bind(&qh, 1..=5, ()).unwrap();
     let _output: WlOutput = globals.bind(&qh, 1..=2, ()).unwrap();
-    let hand = Hand::find(&globals, &seat, &qh);
+    let outside = std::env::var_os("ZOHARA_OUTSIDE").map(|display| {
+        let folder = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+        let stream = std::os::unix::net::UnixStream::connect(folder.join(display)).unwrap();
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, queue) = registry_queue_init::<State>(&connection).unwrap();
+        (connection, globals, queue)
+    });
+    let hand = match &outside {
+        Some((_, globals, queue)) => {
+            Hand::find(globals, &globals.bind(&queue.handle(), 1..=5, ()).unwrap(), &queue.handle())
+        }
+        None => Hand::find(&globals, &seat, &qh),
+    };
+    // what the hand does goes out with everything else only if it is on the same connection
+    let flush = || {
+        if let Some((connection, ..)) = &outside {
+            connection.flush().unwrap();
+        }
+    };
 
     // a window that the person is using
     const SIDE: i32 = 400;
@@ -224,12 +243,23 @@ fn a_real_desktop_passes_the_keys_on() {
 
     let program = std::env::var("ZOHARA_EXTENSIONS").unwrap_or(env!("CARGO_BIN_EXE_zohara-extensions").into());
     let mut command = Command::new(program);
-    command.arg("try").arg(std::env::var("ZOHARA_TRY").expect("the folder of the touch controls"));
+    let runs = std::env::var_os("ZOHARA_RUN").is_some();
+    if runs {
+        command.arg("run");
+    } else {
+        command.arg("try").arg(std::env::var("ZOHARA_TRY").expect("the folder of the touch controls"));
+    }
     if let Ok(apis) = std::env::var("ZOHARA_APIS") {
         command.arg("--apis").arg(apis);
     }
-    let _host = Host(command.spawn().unwrap());
-    std::thread::sleep(Duration::from_millis(1500));
+    let mut host = Host(command.spawn().unwrap());
+    std::thread::sleep(Duration::from_millis(3000));
+    if runs {
+        assert!(
+            host.0.try_wait().unwrap().is_some_and(|s| s.success()),
+            "the desktop started another one in its place"
+        );
+    }
     if let Ok(picture) = std::env::var("ZOHARA_PICTURE") {
         assert!(Command::new("sh").arg("-c").arg(picture).status().unwrap().success());
     }
@@ -238,8 +268,10 @@ fn a_real_desktop_passes_the_keys_on() {
     let (space, shift, size) = (at(0.93, 0.80), at(0.05, 0.50), state.size);
     // a desktop without a keyboard has one only once the first key is there, and that key is then missed
     hand.down(space, size);
+    flush();
     wait(&mut queue, &mut state, "the window has the keyboard", |s| s.has_keyboard);
     hand.up();
+    flush();
     queue.roundtrip(&mut state).unwrap();
     std::thread::sleep(Duration::from_millis(300));
     queue.roundtrip(&mut state).unwrap();
@@ -247,11 +279,13 @@ fn a_real_desktop_passes_the_keys_on() {
 
     for (place, key, name) in [(space, 57, "Space"), (shift, 42, "Shift")] {
         hand.down(place, size);
+        flush();
         wait(&mut queue, &mut state, &format!("{name} goes down"), |s| s.keys == [(key, true)]);
         if key == 42 {
             wait(&mut queue, &mut state, "Shift is a modifier", |s| s.shift);
         }
         hand.up();
+        flush();
         wait(&mut queue, &mut state, &format!("{name} goes up"), |s| s.keys == [(key, true), (key, false)]);
         assert!(state.has_keyboard, "touching a control must not take the keyboard from the window");
         state.keys.clear();

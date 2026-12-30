@@ -1,6 +1,7 @@
 #!/bin/bash
 # Starts a real desktop without a screen and runs crates/host/tests/live.rs on it with the installed program.
-# usage: tests/on-desktop.sh sway|kwin
+# usage: tests/on-desktop.sh sway|kwin|zohara
+# zohara is the compositor of zohara-desktop, built with its feature `nested`, as a window on Sway; ZOHARA_SESSION is its program
 set -eu
 cd "$(dirname "$0")/.."
 which=$1
@@ -11,9 +12,9 @@ test=$(cargo test --locked --no-run -p zohara-extensions --test live --message-f
 [ -x "$test" ] || { echo "the test was not built"; exit 1; }
 
 case $which in
-  sway)
+  sway | zohara)
     export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
-    printf 'output HEADLESS-1 resolution 1280x720\noutput * bg #35506b solid_color\n' > "$XDG_RUNTIME_DIR/config"
+    printf 'output HEADLESS-1 resolution 1280x720\noutput * bg #35506b solid_color\ndefault_border none\n' > "$XDG_RUNTIME_DIR/config"
     sway -c "$XDG_RUNTIME_DIR/config" > pictures/sway.log 2>&1 &
     export ZOHARA_PICTURE="grim pictures/sway.png"
     ;;
@@ -36,4 +37,21 @@ for _ in $(seq 100); do
 done
 [ -n "$socket" ] || { echo "$which did not start"; cat "pictures/$which.log"; exit 1; }
 sleep 1
+if [ "$which" = zohara ]; then
+  # what Settings writes when the person switches it on and allows both
+  export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/home XDG_CURRENT_DESKTOP=Zohara ZOHARA_RUN=1 ZOHARA_OUTSIDE=$socket
+  mkdir -p "$XDG_CONFIG_HOME/zohara"
+  echo '{"format":1,"enabled":true,"extensions":{"os.zohara.touch-controls":{"on":true,"allow":["overlay","keys"]}}}' > "$XDG_CONFIG_HOME/zohara/extensions.json"
+  export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara.png"
+  LIBGL_ALWAYS_SOFTWARE=1 WAYLAND_DISPLAY=$socket "$ZOHARA_SESSION" --nested > pictures/zohara.log 2>&1 &
+  desktop="$desktop $!"
+  socket=
+  for _ in $(seq 100); do
+    control=$(find "$XDG_RUNTIME_DIR" -name 'zohara-control-*' -printf '%f\n' | head -1)
+    [ -n "$control" ] && socket=${control#zohara-control-} && break
+    sleep 0.1
+  done
+  [ -n "$socket" ] || { echo "the compositor did not start"; cat pictures/zohara.log; exit 1; }
+  sleep 2
+fi
 WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture || { tail -40 "pictures/$which.log"; exit 1; }
