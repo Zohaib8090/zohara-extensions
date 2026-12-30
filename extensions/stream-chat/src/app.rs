@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn it_goes_to_the_corner_it_is_dragged_near() {
         for (x, y, corner, hold) in [
-            (-1500.0, 30.0, (0.0, 0.0), Hold::Top),
+            (-1520.0, 30.0, (0.0, 0.0), Hold::Top),
             (-1550.0, 660.0, (0.0, 1.0), Hold::Bottom),
             (-20.0, 690.0, (1.0, 1.0), Hold::Bottom),
             (3000.0, -3000.0, (1.0, 0.0), Hold::Top),
