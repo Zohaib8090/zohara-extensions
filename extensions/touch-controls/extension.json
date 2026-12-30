@@ -2,9 +2,10 @@
   "format": 1,
   "id": "os.zohara.touch-controls",
   "name": "Touch controls",
-  "summary": "Buttons, sticks and wheels on the touch screen that press the keys you choose",
+  "summary": "Buttons, sticks, wheels and trackpads on the touch screen, for the keys and clicks you choose",
   "publisher": "Zohara",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "run": "touch-controls",
-  "needs": { "overlay": 1, "keys": 1 }
+  "needs": { "overlay": 1, "keys": 1 },
+  "can-use": { "pointer": 1 }
 }

@@ -45,6 +45,18 @@ GROUPS = {
         paw cat dog user users robot device-gamepad device-gamepad-2 infinity""",
 }
 
+# Drawn for Zohara: Tabler has none that says which button of a mouse.
+MOUSE = "M12 3C15.31 3 18 5.69 18 9L18 15C18 18.31 15.31 21 12 21C8.69 21 6 18.31 6 15L6 9C6 5.69 8.69 3 12 3Z"
+OWN = {
+    "mouse-left": MOUSE + "M6 11L18 11M12 3L12 11M9 6L9 9",
+    "mouse-right": MOUSE + "M6 11L18 11M12 3L12 11M15 6L15 9",
+    "mouse-middle": MOUSE + "M12 6L12 10",
+    "wheel-up": MOUSE + "M9 9L12 6L15 9M12 6L12 13",
+    "wheel-down": MOUSE + "M9 10L12 13L15 10M12 6L12 13",
+    "pointer": "M5 3L19 12L12.5 13.5L9.5 20Z",
+    "trackpad": "M4 4L20 4L20 20L4 20ZM4 15L20 15M12 15L12 20",
+}
+
 
 def numbers(text):
     return re.findall(r"[a-zA-Z]|-?(?:\d*\.\d+|\d+\.?)(?:e-?\d+)?", text)
@@ -176,6 +188,10 @@ def main():
             print(name, "".join(map(plain, paths)))
         assert count <= 40, (group, count)
         print(group, count, file=sys.stderr)
+    print("= Mouse")
+    for name, path in OWN.items():
+        assert name not in seen, name
+        print(name, path)
     print("not there:", missing, file=sys.stderr)
 
 

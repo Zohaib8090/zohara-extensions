@@ -4,12 +4,14 @@
 mod app;
 mod kinds;
 mod layout;
+mod mouse;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use app::{App, Do};
 use layout::Layout;
+use mouse::Act;
 use zohara_extension::{Access, Event, Extension};
 
 /// How often something that goes by the clock takes its turn: a button that repeats is down for one and up for one.
@@ -35,7 +37,7 @@ fn main() -> zohara_extension::Result {
             Event::Access(all) => {
                 let is_allowed = |api: &str| all.get(api) == Some(&Access::Allowed);
                 may_show = is_allowed("overlay/1");
-                app.may_press(is_allowed("keys/1"))
+                app.may_use(is_allowed("keys/1"), is_allowed("pointer/1"))
             }
             Event::Size(w, h) => app.screen(w, h),
             Event::Down(t) => app.down(&t),
@@ -55,8 +57,18 @@ fn main() -> zohara_extension::Result {
         }
         for one in what {
             match one {
-                Do::Press(key) => zohara.press(&key)?,
-                Do::Release(key) => zohara.release(&key)?,
+                Do::Press(key) => match mouse::act(&key) {
+                    Some(Act::Button(button)) => zohara.press_button(button)?,
+                    Some(Act::Wheel(x, y)) => zohara.scroll(x, y)?,
+                    None => zohara.press(&key)?,
+                },
+                Do::Release(key) => match mouse::act(&key) {
+                    Some(Act::Button(button)) => zohara.release_button(button)?,
+                    Some(Act::Wheel(..)) => {}
+                    None => zohara.release(&key)?,
+                },
+                Do::Move(x, y) => zohara.move_pointer(x, y)?,
+                Do::Scroll(x, y) => zohara.scroll(x, y)?,
                 Do::Draw if may_show => zohara.show(&app.controls())?,
                 Do::Draw => {}
                 Do::Keep => app.layout.write(&file),

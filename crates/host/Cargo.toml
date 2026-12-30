@@ -19,6 +19,7 @@ smithay-client-toolkit = { version = "0.21", default-features = false }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 wayland-protocols-plasma = { version = "0.3", features = ["client"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 xkbcommon = { version = "0.8", default-features = false }
 zohara-extension-protocol.workspace = true
 

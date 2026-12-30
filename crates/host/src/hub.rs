@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use zohara_extension_protocol::manifest::Manifest;
 use zohara_extension_protocol::overlay::{Control, Scene, Touch};
+use zohara_extension_protocol::pointer::{self, is_button};
 use zohara_extension_protocol::{Access, Call, Error, Kind, Message, keys, split_call};
 
 /// How long after the last finger has lifted a key may still be pressed.
@@ -24,6 +25,14 @@ pub enum Effect {
     /// Put these controls of an extension on the screen, in place of the ones before.
     Show(String, Vec<Control>),
     Key(u32, bool),
+    Button(u32, bool),
+    Move(pointer::Move),
+    Scroll(pointer::Scroll),
+}
+
+/// What makes a key or a button of the mouse go down or up.
+fn change(code: u32, down: bool) -> Effect {
+    if is_button(code) { Effect::Button(code, down) } else { Effect::Key(code, down) }
 }
 
 /// What a finger did on a control.
@@ -44,7 +53,15 @@ struct Running {
     /// The different keys pressed since the first of the fingers that are down now, and how many there may be.
     used: BTreeSet<u32>,
     room: usize,
+    /// Keys and buttons of the mouse: no number is both.
     held: BTreeSet<u32>,
+}
+
+impl Running {
+    /// Whether a finger is on one of its controls, or was a moment ago.
+    fn is_touched(&self, now: Instant) -> bool {
+        !self.fingers.is_empty() || self.lifted.is_some_and(|t| now.duration_since(t) <= AFTER)
+    }
 }
 
 #[derive(Default)]
@@ -87,7 +104,7 @@ impl Hub {
 
     /// An extension ended, whatever the reason: nothing of it stays on the screen or held down.
     pub fn ended(&mut self, id: &str) -> Vec<Effect> {
-        let mut effects = self.release_all(id);
+        let mut effects = self.release_all(id, |_| true);
         if let Some(gone) = self.running.remove(id)
             && !gone.scene.controls.is_empty()
         {
@@ -110,7 +127,10 @@ impl Hub {
             effects.push(Effect::Show(id.into(), Vec::new()));
         }
         if !r.allow.contains("keys") {
-            effects.extend(self.release_all(id));
+            effects.extend(self.release_all(id, |code| !is_button(code)));
+        }
+        if !self.running.get(id).is_some_and(|r| r.allow.contains("pointer")) {
+            effects.extend(self.release_all(id, is_button));
         }
         effects.extend(self.tell_access(id));
         effects
@@ -193,7 +213,23 @@ impl Hub {
             ("overlay", 1, "show") => self.show(id, read(call.with)?),
             ("keys", 1, "press") => self.press(id, read(call.with)?, now),
             ("keys", 1, "release") => self.release(id, read(call.with)?),
-            ("keys", 1, "release-all") => Ok(self.release_all(id)),
+            ("keys", 1, "release-all") => Ok(self.release_all(id, |code| !is_button(code))),
+            ("pointer", 1, "press") => self.press_button(id, read(call.with)?, now),
+            ("pointer", 1, "release") => {
+                let press: pointer::Press = read(call.with)?;
+                Ok(self.let_go(id, press.button.code()).into_iter().collect())
+            }
+            ("pointer", 1, "release-all") => Ok(self.release_all(id, is_button)),
+            ("pointer", 1, "move") => {
+                let by = read::<pointer::Move>(call.with)?.check().map_err(Error::invalid)?;
+                self.only_touched(id, now)?;
+                Ok(vec![Effect::Move(by)])
+            }
+            ("pointer", 1, "scroll") => {
+                let by = read::<pointer::Scroll>(call.with)?.check().map_err(Error::invalid)?;
+                self.only_touched(id, now)?;
+                Ok(vec![Effect::Scroll(by)])
+            }
             _ => Err(Error::invalid(format!("{api}/{version} has no call {name}"))),
         }
     }
@@ -247,8 +283,7 @@ impl Hub {
         if r.held.contains(&code) {
             return Ok(Vec::new());
         }
-        let touched = !r.fingers.is_empty() || r.lifted.is_some_and(|t| now.duration_since(t) <= AFTER);
-        if !touched {
+        if !r.is_touched(now) {
             return Err(Error::new(Kind::NotNow, "keys can only be pressed while a finger is on one of the controls"));
         }
         if !r.used.contains(&code) && r.used.len() >= r.room {
@@ -259,21 +294,40 @@ impl Hub {
         Ok(if elsewhere { Vec::new() } else { vec![Effect::Key(code, true)] })
     }
 
+    fn only_touched(&self, id: &str, now: Instant) -> Result<(), Error> {
+        if self.running.get(id).is_some_and(|r| r.is_touched(now)) {
+            return Ok(());
+        }
+        Err(Error::new(Kind::NotNow, "the mouse can only be used while a finger is on one of the controls"))
+    }
+
+    fn press_button(&mut self, id: &str, press: pointer::Press, now: Instant) -> Result<Vec<Effect>, Error> {
+        let code = press.button.code();
+        let elsewhere = self.running.iter().any(|(other, r)| other != id && r.held.contains(&code));
+        if self.running.get(id).is_some_and(|r| r.held.contains(&code)) {
+            return Ok(Vec::new());
+        }
+        self.only_touched(id, now)?;
+        self.running.get_mut(id).expect("checked by the caller").held.insert(code);
+        Ok(if elsewhere { Vec::new() } else { vec![change(code, true)] })
+    }
+
     fn release(&mut self, id: &str, press: keys::Press) -> Result<Vec<Effect>, Error> {
         let code = Self::code(&press)?;
         Ok(self.let_go(id, code).into_iter().collect())
     }
 
-    fn release_all(&mut self, id: &str) -> Vec<Effect> {
+    /// Lets go of what `which` picks out.
+    fn release_all(&mut self, id: &str, which: impl Fn(u32) -> bool) -> Vec<Effect> {
         let held = self.running.get(id).map(|r| r.held.clone()).unwrap_or_default();
-        held.into_iter().filter_map(|code| self.let_go(id, code)).collect()
+        held.into_iter().filter(|code| which(*code)).filter_map(|code| self.let_go(id, code)).collect()
     }
 
-    /// The key goes up once nobody holds it.
+    /// The key or button goes up once nobody holds it.
     fn let_go(&mut self, id: &str, code: u32) -> Option<Effect> {
         let had = self.running.get_mut(id)?.held.remove(&code);
         let elsewhere = self.running.values().any(|r| r.held.contains(&code));
-        (had && !elsewhere).then_some(Effect::Key(code, false))
+        (had && !elsewhere).then_some(change(code, false))
     }
 }
 
@@ -286,7 +340,7 @@ mod tests {
 
     fn manifest(id: &str) -> Manifest {
         let json = json!({"format": 1, "id": id, "name": "A", "summary": "A", "publisher": "A", "version": "1", "run": "a",
-            "needs": {"overlay": 1}, "can-use": {"keys": 1}});
+            "needs": {"overlay": 1}, "can-use": {"keys": 1, "pointer": 1}});
         Manifest::parse(&json.to_string()).unwrap()
     }
 
@@ -295,9 +349,9 @@ mod tests {
     }
 
     fn hub() -> Hub {
-        let mut hub = Hub::new([("overlay".into(), 1), ("keys".into(), 1)]);
+        let mut hub = Hub::new([("overlay".into(), 1), ("keys".into(), 1), ("pointer".into(), 1)]);
         hub.screen((1280.0, 720.0));
-        hub.started(manifest(A), allow(&["overlay", "keys"]));
+        hub.started(manifest(A), allow(&["overlay", "keys", "pointer"]));
         hub
     }
 
@@ -330,10 +384,22 @@ mod tests {
             effects.into_iter().map(one).collect()
         };
         let first = told(hub.started(manifest(A), allow(&["overlay", "keys"])));
-        assert_eq!(first[0], ("host/1.access".into(), json!({"overlay/1": "allowed", "keys/1": "unavailable"})));
+        assert_eq!(
+            first[0],
+            (
+                "host/1.access".into(),
+                json!({"overlay/1": "allowed", "keys/1": "unavailable", "pointer/1": "unavailable"})
+            )
+        );
         assert_eq!(first[1], ("overlay/1.size".into(), json!({"w": 1280.0, "h": 720.0})));
         let denied = told(hub.started(manifest(B), allow(&[])));
-        assert_eq!(denied, [("host/1.access".into(), json!({"overlay/1": "denied", "keys/1": "unavailable"}))]);
+        assert_eq!(
+            denied,
+            [(
+                "host/1.access".into(),
+                json!({"overlay/1": "denied", "keys/1": "unavailable", "pointer/1": "unavailable"})
+            )]
+        );
     }
 
     #[test]
@@ -454,6 +520,37 @@ mod tests {
         assert_eq!(effects[0], Effect::Show(A.into(), vec![]));
         assert_eq!(press(&mut hub, A, "W", now).0, Err(Kind::NotNow), "its fingers went with the controls");
         assert_eq!(hub.allow(A, allow(&["keys"])), [], "nothing changed, nothing said");
+    }
+
+    #[test]
+    fn the_mouse_needs_a_finger_and_its_own_permission() {
+        let (mut hub, now) = (hub(), Instant::now());
+        let left = json!({"button": "left"});
+        let by = json!({"x": 3.5, "y": -2});
+        assert_eq!(call(&mut hub, A, "pointer/1.move", by.clone(), now).0, Err(Kind::NotNow));
+        assert_eq!(call(&mut hub, A, "pointer/1.press", left.clone(), now).0, Err(Kind::NotNow));
+        assert_eq!(call(&mut hub, A, "pointer/1.scroll", json!({"y": 1}), now).0, Err(Kind::NotNow));
+        hub.finger(A, Finger::Down(touch(1)), now);
+        let moved = Effect::Move(pointer::Move { x: 3.5, y: -2.0 });
+        assert_eq!(call(&mut hub, A, "pointer/1.move", by.clone(), now), (Ok(()), vec![moved]));
+        let turned = Effect::Scroll(pointer::Scroll { x: 0, y: 1 });
+        assert_eq!(call(&mut hub, A, "pointer/1.scroll", json!({"y": 1}), now), (Ok(()), vec![turned]));
+        for (name, no) in
+            [("move", json!({"x": 9999, "y": 0})), ("scroll", json!({"y": 99})), ("press", json!({"button": "power"}))]
+        {
+            assert_eq!(call(&mut hub, A, &format!("pointer/1.{name}"), no, now).0, Err(Kind::Invalid), "{name}");
+        }
+        assert_eq!(
+            call(&mut hub, A, "pointer/1.press", left.clone(), now),
+            (Ok(()), vec![Effect::Button(0x110, true)])
+        );
+        assert_eq!(press(&mut hub, A, "W", now).0, Ok(()));
+        // letting go of the keys is not letting go of the mouse, and one permission is not the other
+        assert_eq!(call(&mut hub, A, "keys/1.release-all", Value::Null, now).1, [Effect::Key(17, false)]);
+        assert_eq!(press(&mut hub, A, "W", now).0, Ok(()));
+        assert_eq!(hub.allow(A, allow(&["overlay", "keys"]))[0], Effect::Button(0x110, false));
+        assert_eq!(call(&mut hub, A, "pointer/1.move", by, now).0, Err(Kind::Denied));
+        assert_eq!(hub.ended(A), [Effect::Key(17, false)]);
     }
 
     #[test]

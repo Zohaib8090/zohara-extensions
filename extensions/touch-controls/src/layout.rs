@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use zohara_extension::{Color, Icon, Style};
 
 use crate::kinds::{Kind, Way};
+use crate::mouse::{self, Pad};
 
 pub const SMALL: f64 = 40.0;
 pub const LARGE: f64 = 240.0;
@@ -38,6 +39,13 @@ pub struct Item {
     pub style: Style,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
+    /// For a trackpad.
+    #[serde(default, skip_serializing_if = "is_usual")]
+    pub pad: Pad,
+}
+
+fn is_usual(pad: &Pad) -> bool {
+    *pad == Pad::default()
 }
 
 fn one() -> f64 {
@@ -63,20 +71,32 @@ impl Item {
             icon: None,
             style: Style::default(),
             color: None,
+            pad: Pad::default(),
         }
     }
 
     /// Makes it another kind. Keys that still make sense stay.
     pub fn become_a(&mut self, kind: Kind) {
-        if self.kind.places().len() != kind.places().len() {
+        if self.kind.places().len() != kind.places().len() || (self.kind == Kind::Trackpad) != (kind == Kind::Trackpad)
+        {
             self.keys = kind.keys();
             (self.size, self.wide, self.tall) = (kind.size(), 1.0, 1.0);
         }
         self.kind = kind;
     }
 
+    /// How many controls on the screen it is.
+    pub fn pieces(&self) -> usize {
+        if self.kind == Kind::Trackpad { 1 + self.pad.buttons().len() } else { 1 }
+    }
+
     pub fn way(&self) -> Way {
-        if self.kind == Kind::Switch { Way::Stays } else { self.way }
+        match self.kind {
+            Kind::Switch => Way::Stays,
+            // its buttons are held as long as the finger is there
+            Kind::Trackpad => Way::Hold,
+            _ => self.way,
+        }
     }
 
     /// Width and height, before what is for all controls.
@@ -86,8 +106,9 @@ impl Item {
     }
 
     fn makes_sense(&self) -> bool {
-        let known = |key: &String| zohara_extension::keys::code(key).is_some();
+        let known = |key: &String| zohara_extension::keys::code(key).is_some() || mouse::act(key).is_some();
         let right = match self.kind.places().len() {
+            0 if self.kind == Kind::Trackpad => self.keys.is_empty(),
             0 => (1..=4).contains(&self.keys.len()),
             n => self.keys.len() == n,
         };
@@ -123,6 +144,11 @@ impl Default for Layout {
 }
 
 impl Layout {
+    /// Whether there is room for this many more pieces, of a new control or of one that is there.
+    pub fn has_room(&self, more: usize) -> bool {
+        self.items.iter().map(Item::pieces).sum::<usize>() + more <= MOST_PIECES
+    }
+
     /// The one kept in `file`, or the usual one. A file that somebody spoiled is not a reason to have no controls.
     pub fn read(file: &Path) -> Self {
         let Ok(text) = std::fs::read_to_string(file) else { return Self::default() };
@@ -147,10 +173,16 @@ impl Layout {
     fn repaired(mut self) -> Self {
         self.items.retain(Item::makes_sense);
         self.items.truncate(MOST);
+        let mut pieces = 0;
+        self.items.retain(|i| {
+            pieces += i.pieces();
+            pieces <= MOST_PIECES
+        });
         for i in &mut self.items {
             (i.x, i.y, i.size) = (i.x.clamp(0.0, 1.0), i.y.clamp(0.0, 1.0), i.size.clamp(SMALL, LARGE));
             (i.wide, i.tall) =
                 (i.wide.clamp(*STRETCH.start(), *STRETCH.end()), i.tall.clamp(*STRETCH.start(), *STRETCH.end()));
+            i.pad.speed = i.pad.speed.clamp(*mouse::SPEED.start(), *mouse::SPEED.end());
             i.icon = i.icon.take().filter(|name| Icon::named(name).is_some());
         }
         self.opacity = self.opacity.clamp(0.2, 1.0);
@@ -161,6 +193,8 @@ impl Layout {
 
 /// So many that a screen is full, and few enough that there is room for the rest that Zohara allows.
 pub const MOST: usize = 24;
+/// The same for the pieces of them.
+pub const MOST_PIECES: usize = 44;
 
 #[cfg(test)]
 mod tests {
@@ -174,6 +208,9 @@ mod tests {
         layout.items[2].become_a(Kind::Wheel);
         (layout.items[3].icon, layout.items[3].color) = (Some("sword".into()), Some(Color::Red));
         (layout.items[3].wide, layout.all) = (1.5, 0.75);
+        layout.items[4].become_a(Kind::Trackpad);
+        (layout.items[4].pad.left, layout.items[4].pad.speed) = (false, 2.5);
+        layout.items[5].keys = vec!["Right click".into()];
         layout.write(&file);
         assert_eq!(Layout::read(&file), layout);
         std::fs::write(&file, "{\"items\":[").unwrap();

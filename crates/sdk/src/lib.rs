@@ -29,6 +29,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 pub use zohara_extension_protocol::icons;
 pub use zohara_extension_protocol::overlay::{Color, Control, Icon, Look, Part, Scene, Shape, Style, Touch};
+pub use zohara_extension_protocol::pointer::Button;
 pub use zohara_extension_protocol::{Access, Error, Kind, keys};
 use zohara_extension_protocol::{Call, Message};
 
@@ -126,6 +127,24 @@ impl<W: Write> Extension<W> {
 
     pub fn release_all(&mut self) -> Result {
         self.call("keys/1.release-all", Value::Null).map(drop)
+    }
+
+    pub fn press_button(&mut self, button: Button) -> Result {
+        self.call("pointer/1.press", json!({ "button": button })).map(drop)
+    }
+
+    pub fn release_button(&mut self, button: Button) -> Result {
+        self.call("pointer/1.release", json!({ "button": button })).map(drop)
+    }
+
+    /// Moves the pointer this far to the right and down.
+    pub fn move_pointer(&mut self, x: f64, y: f64) -> Result {
+        self.call("pointer/1.move", json!({ "x": x, "y": y })).map(drop)
+    }
+
+    /// Turns the wheel this many steps to the right and down.
+    pub fn scroll(&mut self, x: i32, y: i32) -> Result {
+        self.call("pointer/1.scroll", json!({ "x": x, "y": y })).map(drop)
     }
 }
 

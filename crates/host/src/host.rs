@@ -402,6 +402,9 @@ impl Host {
             match effect {
                 Effect::Show(id, controls) => self.screen.show(&id, controls),
                 Effect::Key(code, down) => self.screen.key(code, down),
+                Effect::Button(code, down) => self.screen.button(code, down),
+                Effect::Move(by) => self.screen.move_pointer(by),
+                Effect::Scroll(by) => self.screen.scroll(by),
                 Effect::Tell(id, message) => {
                     let told = self.processes.get_mut(&id).map(|p| p.runner.tell(&message));
                     self.unless_fault(&id, told);

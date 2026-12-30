@@ -31,9 +31,11 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use zohara_extension_protocol::overlay::{Control, Touch};
+use zohara_extension_protocol::pointer;
 
 use crate::draw;
 use crate::hub::Finger;
+use crate::pointing::Pointing;
 use crate::typing::{Layout, Typing};
 
 /// The mouse counts as one more finger.
@@ -55,6 +57,7 @@ pub struct Screen {
     layers: Option<LayerShell>,
     qh: QueueHandle<Self>,
     pub typing: Option<Typing>,
+    pointing: Option<Pointing>,
     touch: Option<WlTouch>,
     pointer: Option<WlPointer>,
     keyboard: Option<smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard>,
@@ -105,6 +108,8 @@ impl Screen {
         answered.entry(("overlay".into(), 1)).or_default();
         let (typing, by) = Typing::find(&parts("keys", 1), &globals, &qh).unzip();
         answered.insert(("keys".into(), 1), by);
+        let (pointing, by) = Pointing::find(&parts("pointer", 1), &globals, &qh).unzip();
+        answered.insert(("pointer".into(), 1), by);
 
         let screen = Self {
             registry: RegistryState::new(&globals),
@@ -115,6 +120,7 @@ impl Screen {
             layers,
             qh,
             typing,
+            pointing,
             touch: None,
             pointer: None,
             keyboard: None,
@@ -148,6 +154,33 @@ impl Screen {
         let seat = self.seats.seats().next();
         if let Some(typing) = &mut self.typing {
             typing.key(code, down, seat.as_ref(), &self.qh);
+        }
+    }
+
+    /// Whether the person uses the mouse itself on a control. The pointer is then there and nowhere else: moving it would move that
+    /// finger too, without end, and a click would only hit the control.
+    fn with_the_mouse(&self) -> bool {
+        self.fingers.contains_key(&MOUSE)
+    }
+
+    pub fn button(&mut self, code: u32, down: bool) {
+        let (seat, may) = (self.seats.seats().next(), !self.with_the_mouse());
+        if let Some(pointing) = &mut self.pointing {
+            pointing.button(code, down, may, seat.as_ref(), &self.qh);
+        }
+    }
+
+    pub fn move_pointer(&mut self, by: pointer::Move) {
+        let (seat, may) = (self.seats.seats().next(), !self.with_the_mouse());
+        if let Some(pointing) = self.pointing.as_mut().filter(|_| may) {
+            pointing.move_by(by, seat.as_ref(), &self.qh);
+        }
+    }
+
+    pub fn scroll(&mut self, by: pointer::Scroll) {
+        let (seat, may) = (self.seats.seats().next(), !self.with_the_mouse());
+        if let Some(pointing) = self.pointing.as_mut().filter(|_| may) {
+            pointing.scroll(by, seat.as_ref(), &self.qh);
         }
     }
 
@@ -441,6 +474,7 @@ impl PointerHandler for Screen {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlPointer, events: &[PointerEvent]) {
         for e in events {
             match e.kind {
+                PointerEventKind::Press { .. } if self.pointing.as_ref().is_some_and(Pointing::just_clicked) => {}
                 PointerEventKind::Press { button: BTN_LEFT, .. } => self.finger_down(&e.surface, MOUSE, e.position),
                 PointerEventKind::Release { button: BTN_LEFT, .. } => self.finger_up(MOUSE, Some(e.position)),
                 PointerEventKind::Motion { .. } => self.finger(MOUSE, e.position, Finger::Move),

@@ -16,6 +16,10 @@ use wayland_protocols_wlr::layer_shell::v1::server::{
     zwlr_layer_shell_v1::{self, ZwlrLayerShellV1},
     zwlr_layer_surface_v1::{self, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
+use wayland_protocols_wlr::virtual_pointer::v1::server::{
+    zwlr_virtual_pointer_manager_v1::{self, ZwlrVirtualPointerManagerV1},
+    zwlr_virtual_pointer_v1::{self, ZwlrVirtualPointerV1},
+};
 use wayland_server::protocol::{
     wl_buffer::{self, WlBuffer},
     wl_callback::{self, WlCallback},
@@ -40,6 +44,10 @@ pub const SIZE: (i32, i32) = (1280, 720);
 #[derive(Debug, Default, Clone)]
 pub struct Seen {
     pub keys: Vec<(u32, bool)>,
+    /// Buttons of the mouse, how far the pointer went, and the steps of the wheel.
+    pub buttons: Vec<(u32, bool)>,
+    pub moved: (f64, f64),
+    pub scrolled: (i32, i32),
     pub modifiers: u32,
     pub has_layout: bool,
     /// Surfaces with a picture now.
@@ -85,7 +93,7 @@ struct Nothing;
 impl ClientData for Nothing {}
 
 impl Desktop {
-    /// Opens the socket at `path`. `keyboard` is whether it offers the virtual keyboard, as Zohara's own does not yet.
+    /// Opens the socket at `path`. `keyboard` is whether it offers the virtual keyboard and mouse.
     pub fn open(path: &Path, keyboard: bool) -> Self {
         let (seen, (to, from)) = (Arc::new(Mutex::new(Seen::default())), channel());
         let socket = ListeningSocket::bind_absolute(path.to_owned()).unwrap();
@@ -124,6 +132,7 @@ fn serve(socket: ListeningSocket, mut state: State, from: Receiver<Do>, keyboard
     dh.create_global::<State, ZwlrLayerShellV1, _>(4, ());
     if keyboard {
         dh.create_global::<State, ZwpVirtualKeyboardManagerV1, _>(1, ());
+        dh.create_global::<State, ZwlrVirtualPointerManagerV1, _>(2, ());
     }
     let mut on = std::collections::HashMap::new();
     loop {
@@ -201,7 +210,7 @@ macro_rules! quiet {
         }
     )*};
 }
-quiet!(WlCompositor, ZwlrLayerShellV1, ZwpVirtualKeyboardManagerV1);
+quiet!(WlCompositor, ZwlrLayerShellV1, ZwpVirtualKeyboardManagerV1, ZwlrVirtualPointerManagerV1);
 
 impl GlobalDispatch<WlShm, ()> for State {
     fn bind(_: &mut Self, _: &DisplayHandle, _: &Client, new: New<WlShm>, _: &(), init: &mut DataInit<'_, Self>) {
@@ -360,6 +369,32 @@ requests!(ZwpVirtualKeyboardV1, (), |state, object, request, data, init| match r
     zwp_virtual_keyboard_v1::Request::Modifiers { mods_depressed, .. } =>
         state.seen.lock().unwrap().modifiers = mods_depressed,
     _ => {}
+});
+
+requests!(ZwlrVirtualPointerManagerV1, (), |state, object, request, data, init| {
+    if let zwlr_virtual_pointer_manager_v1::Request::CreateVirtualPointer { id, .. } = request {
+        init.init(id, ());
+    }
+});
+
+requests!(ZwlrVirtualPointerV1, (), |state, object, request, data, init| {
+    let mut seen = state.seen.lock().unwrap();
+    match request {
+        zwlr_virtual_pointer_v1::Request::Motion { dx, dy, .. } => {
+            seen.moved = (seen.moved.0 + dx, seen.moved.1 + dy);
+        }
+        zwlr_virtual_pointer_v1::Request::Button { button, state: s, .. } => {
+            seen.buttons.push((button, s == WEnum::Value(wayland_server::protocol::wl_pointer::ButtonState::Pressed)));
+        }
+        zwlr_virtual_pointer_v1::Request::AxisDiscrete { axis, discrete, .. } => {
+            if axis == WEnum::Value(wayland_server::protocol::wl_pointer::Axis::VerticalScroll) {
+                seen.scrolled.1 += discrete;
+            } else {
+                seen.scrolled.0 += discrete;
+            }
+        }
+        _ => {}
+    }
 });
 
 fn is_a_layout(fd: OwnedFd, size: u32) -> bool {

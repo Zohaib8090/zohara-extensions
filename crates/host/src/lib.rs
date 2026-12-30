@@ -3,6 +3,7 @@
 pub mod draw;
 pub mod host;
 pub mod hub;
+pub mod pointing;
 pub mod runner;
 pub mod sandbox;
 pub mod screen;

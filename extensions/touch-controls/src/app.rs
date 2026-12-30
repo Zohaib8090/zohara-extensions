@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use zohara_extension::{Color, Control, Icon, Look, Part, Style, Touch, icons};
 
-use crate::kinds::{Kind, Way, pressed};
+use crate::kinds::{Kind, READY, Way, pressed};
 use crate::layout::{ALL, Item, LARGE, Layout, MOST, SMALL, STRETCH};
+use crate::mouse::{self, ACTS, SPEED, Side, Tap};
 
 /// A finger that moves less than this has tapped.
 const TAP: f64 = 10.0;
@@ -13,13 +14,23 @@ const TAP: f64 = 10.0;
 const SWIPE: f64 = 36.0;
 /// How many ticks a key is down that is only pressed for a moment.
 const MOMENT: u32 = 2;
+/// How far a finger goes on a trackpad before the pointer follows: a tap is never quite still.
+const STILL: f64 = 4.0;
+/// How many ticks a tap on a trackpad may take, and how soon a finger has to be back to hold what the tap clicked.
+const QUICK: u32 = 6;
+/// How far two fingers go for one step of the wheel.
+const ROLL: f64 = 24.0;
 /// The part of the screen that a person's controls may cover. Zohara allows a little more, and the buttons at the top need some.
 const COVER: f64 = 0.29;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Do {
     Press(String),
     Release(String),
+    /// Moves the pointer.
+    Move(f64, f64),
+    /// Turns the wheel.
+    Scroll(i32, i32),
     /// The controls look different now.
     Draw,
     /// The layout changed for good.
@@ -37,12 +48,45 @@ enum Page {
     Size(usize),
     /// Which kind it is to be, or a new one.
     Kinds(Option<usize>),
-    /// Which key it presses: for which of its places, and whether these are the rarer keys.
-    Keys(usize, usize, bool),
+    /// Which key it presses: for which of its places, and which keys are shown.
+    Keys(usize, usize, Set),
+    /// How a trackpad is set.
+    Pad(usize),
     /// Which picture is on it, from which group.
     Icons(usize, usize),
     /// Its style and colour, and what it does with its keys.
     Looks(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Set {
+    Usual,
+    Rarer,
+    Mouse,
+}
+
+/// A finger on a trackpad.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Slide {
+    item: usize,
+    start: (f64, f64),
+    last: (f64, f64),
+    /// It has gone far enough to move something, and too far for a tap.
+    moves: bool,
+    far: bool,
+    /// In ticks.
+    age: u32,
+    /// There are or were two.
+    two: bool,
+    /// It came right after a tap: moving it now drags what is under the pointer.
+    again: bool,
+    drags: bool,
+}
+
+impl Slide {
+    fn is_tap(&self) -> bool {
+        !self.far && self.age <= QUICK
+    }
 }
 
 /// What a finger is doing.
@@ -71,6 +115,7 @@ enum Finger {
         before: Item,
         from: (f64, f64),
     },
+    Slides(Slide),
     /// Something that happens when it lifts.
     Taps(String),
 }
@@ -103,7 +148,12 @@ pub struct App {
     /// The keys that are down, in the order they went down.
     down: Vec<String>,
     screen: (f64, f64),
+    /// The trackpad that was tapped a moment ago, and for how many more ticks that counts.
+    tapped: Option<(usize, u32)>,
+    /// How far two fingers have gone since the last step of the wheel.
+    rolled: (f64, f64),
     may_press: bool,
+    may_point: bool,
 }
 
 /// The rows of the two pages for choosing a key.
@@ -148,17 +198,28 @@ fn short(key: &str) -> &str {
         "Delete" => "Del",
         "PageUp" => "PgUp",
         "PageDown" => "PgDn",
+        // as players call them
+        mouse::LEFT => "LMB",
+        mouse::RIGHT => "RMB",
+        "Middle click" => "MMB",
+        "Wheel up" => "WhUp",
+        "Wheel down" => "WhDn",
+        "Wheel left" => "WhLt",
+        "Wheel right" => "WhRt",
+        "Back click" => "Back",
+        "Next click" => "Next",
         other => other,
     }
 }
 
+/// The picture that says it better than the name does.
 fn arrow(key: &str) -> Option<Icon> {
     match key {
         "Up" => Some(Icon::UP),
         "Down" => Some(Icon::DOWN),
         "Left" => Some(Icon::LEFT),
         "Right" => Some(Icon::RIGHT),
-        _ => None,
+        other => mouse::icon(other),
     }
 }
 
@@ -180,6 +241,7 @@ fn picture(id: &str, item: &Item, (w, h): (f64, f64)) -> Control {
         Kind::Stick | Kind::FourWays | Kind::Wheel => {}
         Kind::Cross if known => {}
         Kind::Swipe => c = c.icon(Icon::MOVE),
+        Kind::Trackpad => c.icon = Icon::named("pointer"),
         k if !k.places().is_empty() => {
             c.parts = keys.map(|k| arrow(k).map_or_else(|| Part::Label(short(k).into()), Part::Icon)).collect();
         }
@@ -238,7 +300,10 @@ impl App {
             knobs: BTreeMap::new(),
             down: Vec::new(),
             screen: (1280.0, 720.0),
+            tapped: None,
+            rolled: (0.0, 0.0),
             may_press: false,
+            may_point: false,
         }
     }
 
@@ -247,16 +312,30 @@ impl App {
         vec![Do::Draw]
     }
 
-    /// Whether Settings lets it press keys, and this desktop can.
-    pub fn may_press(&mut self, may: bool) -> Vec<Do> {
-        if !may {
-            // Zohara has let go of all of them already
-            self.down.clear();
+    /// Whether Settings lets it press keys and use the mouse, and this desktop can.
+    pub fn may_use(&mut self, keys: bool, pointer: bool) -> Vec<Do> {
+        let mut what = Vec::new();
+        if (self.may_press && !keys) || (self.may_point && !pointer) {
             self.stays.clear();
             self.moments.clear();
+            self.fingers.retain(|_, f| !matches!(f, Finger::Holds { .. } | Finger::Swipes { .. } | Finger::Slides(_)));
+            self.knobs.clear();
+            what = self.settle();
+            // Zohara has let go of these already
+            what.retain(|d| !matches!(d, Do::Release(k) if if mouse::act(k).is_some() { !pointer } else { !keys }));
         }
-        self.may_press = may;
-        vec![Do::Draw]
+        (self.may_press, self.may_point) = (keys, pointer);
+        what.push(Do::Draw);
+        what
+    }
+
+    /// What Settings does not allow, although a control needs it.
+    fn is_off(&self) -> Option<&'static str> {
+        let mouse = |i: &Item| i.kind == Kind::Trackpad || i.keys.iter().any(|k| mouse::act(k).is_some());
+        if !self.may_press {
+            return Some("Keys are off");
+        }
+        (!self.may_point && self.layout.items.iter().any(mouse)).then_some("Mouse is off")
     }
 
     /// How large the controls are, as a part of their size: all of it, but on a screen that has no room for them.
@@ -308,17 +387,17 @@ impl App {
             Page::Play => {
                 let mut all = self.items(None);
                 all.push(small("menu", -40.0, 48.0).icon(Icon::MENU));
-                all.push(if self.may_press {
-                    small("edit", 26.0, 72.0).label("Edit")
-                } else {
-                    small("edit", 46.0, 112.0).label("Keys are off").look(Look::Warning).opacity(0.5)
+                all.push(match self.is_off() {
+                    None => small("edit", 26.0, 72.0).label("Edit"),
+                    Some(why) => small("edit", 46.0, 112.0).label(why).look(Look::Warning).opacity(0.5),
                 });
                 all
             }
             Page::Edit(chosen) => self.edit(chosen),
             Page::Size(n) => self.sizes(n),
             Page::Kinds(which) => self.kinds(which),
-            Page::Keys(n, place, rarer) => self.keys(n, place, rarer),
+            Page::Keys(n, place, set) => self.keys(n, place, set),
+            Page::Pad(n) => self.pad(n),
             Page::Icons(n, group) => self.icons(n, group),
             Page::Looks(n) => self.looks(n),
         }
@@ -351,16 +430,51 @@ impl App {
             };
             c
         };
-        self.layout.items.iter().enumerate().map(one).collect()
+        let all = self.layout.items.iter().enumerate();
+        all.flat_map(|(n, item)| {
+            if item.kind == Kind::Trackpad { self.trackpad(n, item, marked == Some(n)) } else { vec![one((n, item))] }
+        })
+        .collect()
+    }
+
+    /// A trackpad and its click buttons, each a control of its own.
+    fn trackpad(&self, n: usize, item: &Item, marked: bool) -> Vec<Control> {
+        let (w, h) = self.form(item);
+        // where it really is: Zohara keeps each piece on the screen, and that must not push them together
+        let middle =
+            |at: f64, long: f64, screen: f64| (at * screen).clamp(long / 2.0, (screen - long / 2.0).max(long / 2.0));
+        let (x, y) = (middle(item.x, w, self.screen.0), middle(item.y, h, self.screen.1));
+        let names = item.pad.buttons();
+        let one = |(i, ((dx, dy), size)): (usize, mouse::Piece)| {
+            let at = (((x + dx) / self.screen.0).clamp(0.0, 1.0), ((y + dy) / self.screen.1).clamp(0.0, 1.0));
+            let piece = Item { x: at.0, y: at.1, ..item.clone() };
+            let id = if i == 0 { format!("item-{n}") } else { format!("item-{n} {i}") };
+            let mut c = picture(&id, &piece, (size.0.max(24.0), size.1.max(24.0))).opacity(self.layout.opacity);
+            let name = i.checked_sub(1).and_then(|i| names.get(i));
+            if let Some(name) = name {
+                c.icon = mouse::icon(name);
+            }
+            let is_down = |f: &Finger| matches!((f, name), (Finger::Holds { item, keys, .. }, Some(name)) if *item == n && keys.iter().any(|k| k == name));
+            c.look(if marked {
+                Look::Marked
+            } else if self.fingers.values().any(is_down) {
+                Look::Pressed
+            } else {
+                Look::Plain
+            })
+        };
+        item.pad.pieces((w, h)).into_iter().enumerate().map(one).collect()
     }
 
     fn edit(&self, chosen: Option<usize>) -> Vec<Control> {
         let mut all = self.items(chosen);
-        let room = self.layout.items.len() < MOST;
+        let room = self.has_room();
         let first = [("add", "Add", 72.0, Look::Plain), ("done", "Done", 76.0, Look::Pressed)];
         all.extend(bar(self.screen, 27.0, if room { &first } else { &first[1..] }));
         let Some(item) = chosen.and_then(|n| self.layout.items.get(n)) else { return all };
-        let mut more = vec![("kind", "Kind", 70.0, Look::Marked), ("key", "Keys", 70.0, Look::Marked)];
+        let what = if item.kind == Kind::Trackpad { ("pad", "Trackpad") } else { ("key", "Keys") };
+        let wide = if item.kind == Kind::Trackpad { 92.0 } else { 70.0 };
+        let mut more = vec![("kind", "Kind", 70.0, Look::Marked), (what.0, what.1, wide, Look::Marked)];
         if item.kind.has_icon() {
             more.push(("icon", "Icon", 70.0, Look::Marked));
         }
@@ -372,6 +486,11 @@ impl App {
         all.extend(bar(self.screen, 73.0, &more));
         all.extend(self.handles(item));
         all
+    }
+
+    /// Whether one more control can be added, of any kind.
+    fn has_room(&self) -> bool {
+        self.layout.items.len() < MOST && self.layout.has_room(3)
     }
 
     fn sizes(&self, n: usize) -> Vec<Control> {
@@ -412,35 +531,51 @@ impl App {
         let now = which.and_then(|n| self.layout.items.get(n)).map(|i| i.kind);
         let mut all = bar(self.screen, 27.0, &[("back", "Back", 90.0, Look::Pressed)]);
         let top = 54.0;
-        let cell = (((self.screen.0 - 16.0) / 6.0).min(150.0), ((self.screen.1 - top - 8.0) / 4.0).min(140.0));
-        let grid = Grid { screen: self.screen, across: 6, cell, top };
+        let cell = (((self.screen.0 - 16.0) / 7.0).min(150.0), ((self.screen.1 - top - 8.0) / 4.0).min(140.0));
+        let grid = Grid { screen: self.screen, across: 7, cell, top };
         // the name under the picture
         const NAME: f64 = 24.0;
         let room = ((cell.0 - 16.0).min(96.0), (cell.1 - NAME - 14.0).min(72.0));
-        for (n, (kind, name)) in Kind::ALL.iter().enumerate() {
+        let ready = READY.iter().map(|(name, key)| (Kind::Round, *name, Some(*key)));
+        for (n, (kind, name, key)) in Kind::ALL.iter().map(|(k, name)| (*k, *name, None)).chain(ready).enumerate() {
             let (x, y) = grid.at(n);
             let (w, h) = kind.form();
             let size = (room.0 / w).min(room.1 / h);
             let up = (NAME / 2.0 + 2.0) / self.screen.1;
-            let mut item = Item { x, y: y - up, ..Item::new(*kind) };
-            if kind.places().is_empty() {
+            let mut item = Item { x, y: y - up, ..Item::new(kind) };
+            if let Some(key) = key {
+                item.keys = vec![key.into()];
+            } else if kind == Kind::Trackpad {
+                item.icon = Some("trackpad".into());
+            } else if kind.places().is_empty() {
                 item.icon = Some("hand-finger".into());
             }
             let form = ((w * size).max(24.0), (h * size).max(24.0));
-            let look = if now == Some(*kind) { Look::Marked } else { Look::Plain };
+            let look = if now == Some(kind) && key.is_none() { Look::Marked } else { Look::Plain };
             all.push(picture(&format!("kind {name}"), &item, form).look(look).opacity(0.9));
             let under = y + (room.1 / 2.0 + 2.0) / self.screen.1;
             let label = Control::square(&format!("name {name}"), x, under, (cell.0 - 12.0).min(104.0), NAME);
             all.push(label.label(name).look(look).opacity(0.9));
         }
+        // on a small screen all of them together would cover too much
+        let area = |c: &Control| c.w * c.h;
+        let (pictures, rest): (Vec<_>, Vec<_>) = all.iter().partition(|c| c.id.starts_with("kind "));
+        let free = self.screen.0 * self.screen.1 * 0.39 - rest.into_iter().map(area).sum::<f64>();
+        let shrink = (free / pictures.into_iter().map(area).sum::<f64>()).clamp(0.01, 1.0).sqrt();
+        for c in all.iter_mut().filter(|c| c.id.starts_with("kind ")) {
+            (c.w, c.h) = ((c.w * shrink).max(24.0), (c.h * shrink).max(24.0));
+        }
         all
     }
 
-    fn keys(&self, n: usize, place: usize, rarer: bool) -> Vec<Control> {
+    fn keys(&self, n: usize, place: usize, set: Set) -> Vec<Control> {
         let Some(item) = self.layout.items.get(n) else { return Vec::new() };
         let places = item.kind.places();
-        let other = if rarer { "Usual keys" } else { "More keys" };
+        let other = if set == Set::Usual { "More keys" } else { "Usual keys" };
         let mut top = vec![("back", "Back", 90.0, Look::Pressed), ("other", other, 104.0, Look::Plain)];
+        if set != Set::Mouse {
+            top.push(("mouse", "Mouse", 84.0, Look::Plain));
+        }
         if places.len() == 4 && item.kind != Kind::KeyRow {
             top.extend([("wasd", "W A S D", 92.0, Look::Plain), ("arrows", "Arrow keys", 104.0, Look::Plain)]);
         }
@@ -458,7 +593,24 @@ impl App {
         if !row.is_empty() {
             all.extend(bar(self.screen, 73.0, &row));
         }
-        let rows: &[&[&str]] = if rarer { &RARER } else { &USUAL };
+        let is_chosen = |key: &str| {
+            if places.is_empty() {
+                item.keys.iter().any(|c| c == key)
+            } else {
+                item.keys.get(place).is_some_and(|c| c == key)
+            }
+        };
+        if set == Set::Mouse {
+            for (row, acts) in ACTS.chunks(5).enumerate() {
+                let ids: Vec<String> = acts.iter().map(|(name, ..)| format!("key {name}")).collect();
+                let look = |name| if is_chosen(name) { Look::Marked } else { Look::Plain };
+                let row_of: Vec<_> =
+                    ids.iter().zip(acts).map(|(id, (name, ..))| (id.as_str(), *name, 116.0, look(name))).collect();
+                all.extend(bar(self.screen, 130.0 + row as f64 * 50.0, &row_of));
+            }
+            return all;
+        }
+        let rows: &[&[&str]] = if set == Set::Rarer { &RARER } else { &USUAL };
         // as large as the screen has room for, but the size of a finger
         let across = (self.screen.0 / 14.5).clamp(28.0, 76.0);
         let down = (self.screen.1 * 0.55 / 5.0).clamp(28.0, 60.0);
@@ -467,15 +619,61 @@ impl App {
             for (column, key) in keys.iter().enumerate() {
                 let x = 0.5 + (column as f64 - 5.0) * across / self.screen.0;
                 let y = (first + (row as f64 - 2.0) * down) / self.screen.1;
-                let chosen = if places.is_empty() {
-                    item.keys.iter().any(|c| c == key)
-                } else {
-                    item.keys.get(place).is_some_and(|c| c == key)
-                };
+                let chosen = is_chosen(key);
                 let (w, h) = ((across - 6.0).max(24.0), (down - 6.0).max(24.0));
                 let c = Control::square(&format!("key {key}"), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), w, h);
                 all.push(face(c, key).look(if chosen { Look::Marked } else { Look::Plain }).opacity(0.9));
             }
+        }
+        all
+    }
+
+    /// Everything about one trackpad, a row for each thing.
+    fn pad(&self, n: usize) -> Vec<Control> {
+        let Some(pad) = self.layout.items.get(n).map(|i| &i.pad) else { return Vec::new() };
+        let on = |yes: bool| if yes { Look::Marked } else { Look::Plain };
+        let speed = format!("Speed {:.1}", pad.speed);
+        let mut all = bar(
+            self.screen,
+            27.0,
+            &[
+                ("back", "Back", 90.0, Look::Pressed),
+                ("slower", "Slower", 84.0, Look::Plain),
+                ("now", &speed, 100.0, Look::Plain),
+                ("faster", "Faster", 84.0, Look::Plain),
+            ],
+        );
+        let taps = |word: &str, now: Tap| {
+            Tap::ALL.map(|(tap, name)| (format!("{word} {name}"), name, on(tap == now))).to_vec()
+        };
+        let sides = Side::ALL.map(|(side, name)| (format!("side {name}"), name, on(side == pad.side)));
+        type Choices = Vec<(String, &'static str, Look)>;
+        let rows: [(&str, Choices); 5] = [
+            (
+                "Buttons",
+                vec![
+                    ("click left".into(), mouse::LEFT, on(pad.left)),
+                    ("click right".into(), mouse::RIGHT, on(pad.right)),
+                ],
+            ),
+            ("Where", sides.to_vec()),
+            ("One finger", taps("tap", pad.tap)),
+            ("Two fingers", taps("two", pad.two)),
+            (
+                "Scrolling",
+                vec![
+                    ("scroll".into(), "Two fingers", on(pad.scroll)),
+                    ("follows".into(), "Page follows", on(pad.follows)),
+                ],
+            ),
+        ];
+        let step = ((self.screen.1 - 70.0) / 5.0).min(62.0);
+        for (i, (title, choices)) in rows.iter().enumerate() {
+            let y = 62.0 + step * (i as f64 + 0.5);
+            let id = format!("title {title}");
+            let mut row = vec![(id.as_str(), *title, 112.0, Look::Pressed)];
+            row.extend(choices.iter().map(|(id, name, look)| (id.as_str(), *name, 112.0, *look)));
+            all.extend(bar(self.screen, y, &row));
         }
         all
     }
@@ -538,7 +736,7 @@ impl App {
             let c = if color.is_some() { c.style(Style::Solid, *color) } else { c.icon(Icon::CLOSE) };
             all.push(c.look(if item.color == *color { Look::Marked } else { Look::Plain }).opacity(0.9));
         }
-        if item.kind.places().is_empty() && item.kind != Kind::Switch {
+        if item.kind.places().is_empty() && !matches!(item.kind, Kind::Switch | Kind::Trackpad) {
             let look = |way| if item.way == way { Look::Marked } else { Look::Plain };
             let ways = Way::ALL.map(|(way, name)| (format!("way {name}"), name, look(way)));
             let row: Vec<_> = ways.iter().map(|(id, name, look)| (id.as_str(), *name, 112.0, *look)).collect();
@@ -548,8 +746,9 @@ impl App {
     }
 
     pub fn down(&mut self, t: &Touch) -> Vec<Do> {
-        let item =
-            t.control.strip_prefix("item-").and_then(|n| n.parse().ok()).filter(|n| *n < self.layout.items.len());
+        // a click button of a trackpad has its number after that of the trackpad
+        let number = t.control.strip_prefix("item-").map(|n| n.split_once(' ').map_or(n, |(n, _)| n));
+        let item = number.and_then(|n| n.parse().ok()).filter(|n| *n < self.layout.items.len());
         let pulled = HANDLES.iter().find(|(_, id, _)| *id == t.control);
         if let (Some((edge, ..)), Page::Edit(Some(n)) | Page::Size(n)) = (pulled, &self.page)
             && let Some(before) = self.layout.items.get(*n)
@@ -587,6 +786,16 @@ impl App {
     /// A finger goes down on a control, to play.
     fn touched(&mut self, n: usize, t: &Touch) -> Vec<Do> {
         let item = &self.layout.items[n];
+        if item.kind == Kind::Trackpad {
+            let button = t.control.split_once(' ').and_then(|(_, i)| i.parse::<usize>().ok()?.checked_sub(1));
+            return match button.and_then(|i| item.pad.buttons().get(i).copied()) {
+                Some(name) => {
+                    self.fingers.insert(t.touch, Finger::Holds { item: n, keys: vec![name.into()], on: true });
+                    self.settle()
+                }
+                None => self.slides(n, t),
+            };
+        }
         if item.kind == Kind::Swipe {
             self.fingers.insert(t.touch, Finger::Swipes { item: n, from: (t.x, t.y) });
             return Vec::new();
@@ -613,6 +822,83 @@ impl App {
         self.settle()
     }
 
+    /// The other fingers on this trackpad.
+    fn others(&mut self, item: usize) -> impl Iterator<Item = &mut Slide> {
+        self.fingers.values_mut().filter_map(move |f| match f {
+            Finger::Slides(s) if s.item == item => Some(s),
+            _ => None,
+        })
+    }
+
+    /// A finger comes down on a trackpad.
+    fn slides(&mut self, item: usize, t: &Touch) -> Vec<Do> {
+        let mut two = false;
+        for other in self.others(item) {
+            (other.two, two) = (true, true);
+        }
+        let again = !two && self.tapped.take().is_some_and(|(n, _)| n == item);
+        let at = (t.x, t.y);
+        let new = Slide { item, start: at, last: at, moves: false, far: false, age: 0, two, again, drags: false };
+        self.fingers.insert(t.touch, Finger::Slides(new));
+        self.rolled = (0.0, 0.0);
+        Vec::new()
+    }
+
+    fn slid(&mut self, mut s: Slide, t: &Touch) -> Vec<Do> {
+        let (item, gone) = (s.item, (t.x - s.start.0).hypot(t.y - s.start.1));
+        let by = (t.x - s.last.0, t.y - s.last.1);
+        s.far |= gone > TAP;
+        let moved = s.moves;
+        s.moves |= gone > STILL;
+        if s.moves {
+            s.last = (t.x, t.y);
+        }
+        s.drags |= s.again && s.far;
+        self.fingers.insert(t.touch, Finger::Slides(s));
+        let pad = self.layout.items[item].pad.clone();
+        let mut what = self.settle();
+        // the way it took to begin is not made up for: the pointer would jump
+        if !moved {
+            return what;
+        }
+        if !s.two {
+            // hundredths are finer than any screen
+            let far = |v: f64| (v * pad.speed * 100.0).round() / 100.0;
+            what.push(Do::Move(far(by.0), far(by.1)));
+        } else if pad.scroll && self.others(item).count() > 1 {
+            // each of the two brings half of the way
+            let turn = if pad.follows { -1.0 } else { 1.0 };
+            let steps = |rolled: &mut f64, by: f64| {
+                *rolled += by / 2.0;
+                let steps = (*rolled / ROLL).trunc();
+                *rolled -= steps * ROLL;
+                (steps * turn) as i32
+            };
+            let steps = (steps(&mut self.rolled.0, by.0), steps(&mut self.rolled.1, by.1));
+            if steps != (0, 0) {
+                what.push(Do::Scroll(steps.0.clamp(-10, 10), steps.1.clamp(-10, 10)));
+            }
+        }
+        what
+    }
+
+    /// A finger has left a trackpad. A short one that hardly moved was a tap.
+    fn slid_off(&mut self, s: Slide) -> Vec<Do> {
+        let pad = self.layout.items[s.item].pad.clone();
+        let mut waits = false;
+        for other in self.others(s.item) {
+            // the last of the two says what it was, and one that was no tap spoils it
+            other.far |= !s.is_tap();
+            waits = true;
+        }
+        let click = if s.two { pad.two.click() } else { pad.tap.click() };
+        if let Some(click) = click.filter(|_| s.is_tap() && !waits) {
+            self.moments.push((vec![click.into()], MOMENT));
+            self.tapped = (!s.two).then_some((s.item, QUICK));
+        }
+        self.settle()
+    }
+
     /// Notes which keys the finger holds where it is now, and where it has the moving part of the control.
     fn hold(&mut self, t: &Touch) {
         let Some(Finger::Holds { item: n, .. }) = self.fingers.get(&t.touch) else { return };
@@ -635,7 +921,12 @@ impl App {
 
     /// Presses and releases what is needed for the right keys to be down. Letting go goes backwards: Ctrl after C.
     fn settle(&mut self) -> Vec<Do> {
-        let mut wanted: Vec<&String> = Vec::new();
+        let dragged = |f: &Finger| match f {
+            Finger::Slides(s) if s.drags => self.layout.items.get(s.item)?.pad.tap.click().map(String::from),
+            _ => None,
+        };
+        let dragged: Vec<String> = self.fingers.values().filter_map(dragged).collect();
+        let mut wanted: Vec<&String> = dragged.iter().collect();
         for finger in self.fingers.values() {
             if let Finger::Holds { keys, on: true, .. } = finger {
                 wanted.extend(keys);
@@ -658,7 +949,8 @@ impl App {
 
     /// Whether something here goes by the clock now, and wants `tick`.
     pub fn ticks(&self) -> bool {
-        !self.moments.is_empty() || self.fingers.values().any(|f| self.repeats(f))
+        let counts = |f: &Finger| matches!(f, Finger::Slides(s) if s.age <= QUICK);
+        !self.moments.is_empty() || self.tapped.is_some() || self.fingers.values().any(|f| self.repeats(f) || counts(f))
     }
 
     fn repeats(&self, finger: &Finger) -> bool {
@@ -671,6 +963,12 @@ impl App {
             *left -= 1;
         }
         self.moments.retain(|(_, left)| *left > 0);
+        self.tapped = self.tapped.and_then(|(n, left)| Some((n, left.checked_sub(1)?)));
+        for f in self.fingers.values_mut() {
+            if let Finger::Slides(s) = f {
+                s.age = s.age.saturating_add(1);
+            }
+        }
         let these: Vec<u32> = self.fingers.iter().filter(|(_, f)| self.repeats(f)).map(|(n, _)| *n).collect();
         for n in these {
             if let Some(Finger::Holds { on, .. }) = self.fingers.get_mut(&n) {
@@ -697,6 +995,7 @@ impl App {
             Some(Finger::Pulls { item, edge, before, from }) => {
                 self.pull(item, edge, before, (t.x - from.0, t.y - from.1))
             }
+            Some(Finger::Slides(s)) => self.slid(s, t),
             Some(Finger::Holds { item, .. }) => {
                 let before = self.knobs.get(&item).copied();
                 self.hold(t);
@@ -787,6 +1086,7 @@ impl App {
                 what.push(Do::Draw);
                 what
             }
+            Some(Finger::Slides(s)) => self.slid_off(s),
             Some(Finger::Swipes { .. }) => vec![Do::Draw],
             Some(Finger::Drags { moved: true, .. } | Finger::Pulls { .. }) => vec![Do::Keep],
             Some(Finger::Taps(what)) => self.tapped(&what),
@@ -801,6 +1101,12 @@ impl App {
                 self.fingers.remove(&touch);
                 Vec::new()
             }
+            Some(Finger::Slides(s)) => {
+                let item = s.item;
+                self.fingers.remove(&touch);
+                self.others(item).for_each(|other| other.far = true);
+                self.settle()
+            }
             _ => self.up(touch),
         }
     }
@@ -811,6 +1117,7 @@ impl App {
         self.stays.clear();
         self.moments.clear();
         self.knobs.clear();
+        self.tapped = None;
         let mut what = self.settle();
         self.page = page;
         what.push(Do::Draw);
@@ -827,7 +1134,8 @@ impl App {
             ("done", Page::Edit(_)) => self.go(Page::Play),
             ("add", Page::Edit(_)) => self.go(Page::Kinds(None)),
             ("kind", Page::Edit(Some(n))) => self.go(Page::Kinds(Some(n))),
-            ("key", Page::Edit(Some(n))) => self.go(Page::Keys(n, 0, false)),
+            ("key", Page::Edit(Some(n))) => self.go(Page::Keys(n, 0, Set::Usual)),
+            ("pad", Page::Edit(Some(n))) => self.go(Page::Pad(n)),
             ("icon", Page::Edit(Some(n))) => self.go(Page::Icons(n, 0)),
             ("look", Page::Edit(Some(n))) => self.go(Page::Looks(n)),
             ("size", Page::Edit(Some(n))) => self.go(Page::Size(n)),
@@ -856,7 +1164,7 @@ impl App {
                 what.push(Do::Keep);
                 what
             }
-            ("copy", Page::Edit(Some(n))) if self.layout.items.len() < MOST => {
+            ("copy", Page::Edit(Some(n))) if self.has_room() => {
                 let Some(mut new) = self.layout.items.get(n).cloned() else { return Vec::new() };
                 // beside the first, towards the middle
                 let (sx, _) = Self::sides(&new);
@@ -875,29 +1183,41 @@ impl App {
                 what
             }
             ("back", Page::Kinds(which)) => self.go(Page::Edit(which)),
-            ("back", Page::Keys(n, ..) | Page::Icons(n, _) | Page::Looks(n)) => self.go(Page::Edit(Some(n))),
+            ("back", Page::Keys(n, ..) | Page::Icons(n, _) | Page::Looks(n) | Page::Pad(n)) => {
+                self.go(Page::Edit(Some(n)))
+            }
 
             ("kind" | "name", Page::Kinds(which)) => {
-                let Some((kind, _)) = Kind::ALL.iter().find(|(_, name)| *name == rest) else { return Vec::new() };
+                let ready = READY.iter().find(|(name, _)| *name == rest);
+                let known = Kind::ALL.iter().find(|(_, name)| *name == rest).map(|(kind, _)| *kind);
+                let Some(kind) = known.or(ready.map(|_| Kind::Round)) else { return Vec::new() };
                 let n = match which {
                     Some(n) if n < self.layout.items.len() => {
-                        self.layout.items[n].become_a(*kind);
+                        self.layout.items[n].become_a(kind);
                         n
                     }
-                    _ if self.layout.items.len() < MOST => {
-                        self.layout.items.push(Item::new(*kind));
+                    _ if self.has_room() => {
+                        self.layout.items.push(Item::new(kind));
                         self.layout.items.len() - 1
                     }
                     _ => return Vec::new(),
                 };
+                if let Some((_, key)) = ready {
+                    (self.layout.items[n].keys, self.layout.items[n].icon) = (vec![(*key).into()], None);
+                }
+                self.keep_on_screen(n);
                 let mut what = self.go(Page::Edit(Some(n)));
                 what.push(Do::Keep);
                 what
             }
 
-            ("other", Page::Keys(n, place, rarer)) => self.go(Page::Keys(n, place, !rarer)),
-            ("place", Page::Keys(n, _, rarer)) => match rest.parse() {
-                Ok(place) => self.go(Page::Keys(n, place, rarer)),
+            ("other", Page::Keys(n, place, set)) => {
+                let set = if set == Set::Usual { Set::Rarer } else { Set::Usual };
+                self.go(Page::Keys(n, place, set))
+            }
+            ("mouse", Page::Keys(n, place, _)) => self.go(Page::Keys(n, place, Set::Mouse)),
+            ("place", Page::Keys(n, _, set)) => match rest.parse() {
+                Ok(place) => self.go(Page::Keys(n, place, set)),
                 Err(_) => Vec::new(),
             },
             ("wasd", Page::Keys(n, ..)) => self.change(n, |i| i.keys = Kind::Stick.keys()),
@@ -909,6 +1229,33 @@ impl App {
                     *key = rest.into();
                 }
             }),
+
+            ("click", Page::Pad(n)) => {
+                let Some(mut pad) = self.layout.items.get(n).map(|i| i.pad.clone()) else { return Vec::new() };
+                let one = if rest == "left" { &mut pad.left } else { &mut pad.right };
+                *one = !*one;
+                // a pad with fewer buttons always has room
+                if *one && !self.layout.has_room(1) {
+                    return Vec::new();
+                }
+                self.change(n, |i| i.pad = pad)
+            }
+            ("side", Page::Pad(n)) => match Side::ALL.iter().find(|(_, name)| *name == rest) {
+                Some((side, _)) => self.change(n, |i| i.pad.side = *side),
+                None => Vec::new(),
+            },
+            ("tap" | "two", Page::Pad(n)) => match Tap::ALL.iter().find(|(_, name)| *name == rest) {
+                Some((tap, _)) => self.change(n, |i| if word == "tap" { i.pad.tap = *tap } else { i.pad.two = *tap }),
+                None => Vec::new(),
+            },
+            ("scroll", Page::Pad(n)) => self.change(n, |i| i.pad.scroll = !i.pad.scroll),
+            ("follows", Page::Pad(n)) => self.change(n, |i| i.pad.follows = !i.pad.follows),
+            ("slower" | "faster", Page::Pad(n)) => {
+                let by = if word == "faster" { 0.2 } else { -0.2 };
+                self.change(n, |i| {
+                    i.pad.speed = (((i.pad.speed + by) * 10.0).round() / 10.0).clamp(*SPEED.start(), *SPEED.end());
+                })
+            }
 
             ("group", Page::Icons(n, _)) => match rest.parse() {
                 Ok(group) if group < icons::groups().len() => self.go(Page::Icons(n, group)),
@@ -992,7 +1339,7 @@ mod tests {
 
     fn app() -> App {
         let mut app = App::new(Layout::default());
-        app.may_press(true);
+        app.may_use(true, true);
         app
     }
 
@@ -1314,11 +1661,147 @@ mod tests {
         assert!(app.controls().len() > 5);
     }
 
+    fn trackpad() -> App {
+        with(Kind::Trackpad, Way::Hold)
+    }
+
+    fn clicks(app: &mut App) -> Vec<Do> {
+        (0..=MOMENT).flat_map(|_| app.tick()).collect()
+    }
+
+    #[test]
+    fn a_trackpad_moves_the_pointer_and_taps_click() {
+        let mut app = trackpad();
+        assert_eq!(app.down(&at("item-1", 0, 10.0, 10.0)), [Do::Draw]);
+        assert_eq!(app.moved(&at("item-1", 0, 12.0, 10.0)), [], "a tremble");
+        assert_eq!(app.moved(&at("item-1", 0, 20.0, 10.0)), [], "no jump at the beginning");
+        assert_eq!(app.moved(&at("item-1", 0, 30.0, 5.0)), [Do::Move(16.0, -8.0)]);
+        assert_eq!(app.up(0), [], "that was no tap");
+        assert!(!app.ticks() || app.tick().is_empty());
+
+        app.down(&at("item-1", 0, 10.0, 10.0));
+        assert!(app.ticks());
+        assert_eq!(app.up(0), [press("Left click")]);
+        assert_eq!(clicks(&mut app), [release("Left click")]);
+        // one that stays too long
+        for _ in 0..9 {
+            app.tick();
+        }
+        app.down(&at("item-1", 0, 10.0, 10.0));
+        for _ in 0..9 {
+            app.tick();
+        }
+        assert_eq!(app.up(0), []);
+        assert!(!app.ticks(), "and then the clock is not needed");
+        app.down(&at("item-1", 0, 10.0, 10.0));
+        assert_eq!(app.cancel(0), [], "taken away is not tapped");
+    }
+
+    #[test]
+    fn a_tap_and_a_slide_drag() {
+        let mut app = trackpad();
+        app.down(&at("item-1", 0, 0.0, 0.0));
+        app.up(0);
+        assert_eq!(clicks(&mut app), [release("Left click")]);
+        app.down(&at("item-1", 0, 0.0, 0.0));
+        assert_eq!(app.moved(&at("item-1", 0, 20.0, 0.0)), [press("Left click")]);
+        assert_eq!(app.moved(&at("item-1", 0, 30.0, 0.0)), [Do::Move(16.0, 0.0)]);
+        assert_eq!(app.up(0), [release("Left click")]);
+    }
+
+    #[test]
+    fn two_fingers_on_a_trackpad() {
+        let mut app = trackpad();
+        app.down(&at("item-1", 0, -30.0, 0.0));
+        app.down(&at("item-1", 1, 30.0, 0.0));
+        assert_eq!(app.up(0), []);
+        assert_eq!(app.up(1), [press("Right click")]);
+        assert_eq!(clicks(&mut app), [release("Right click")]);
+        app.down(&at("item-1", 0, -30.0, 0.0));
+        app.down(&at("item-1", 1, 30.0, 0.0));
+        let slide = |app: &mut App| -> Vec<Do> {
+            (1..=6)
+                .flat_map(|n| {
+                    let y = f64::from(n) * 10.0;
+                    let mut what = app.moved(&at("item-1", 0, -30.0, y));
+                    what.extend(app.moved(&at("item-1", 1, 30.0, y)));
+                    what
+                })
+                .collect()
+        };
+        assert_eq!(slide(&mut app), [Do::Scroll(0, -1), Do::Scroll(0, -1)], "the page follows, and the pointer stays");
+        app.up(0);
+        assert_eq!(app.moved(&at("item-1", 1, 30.0, 200.0)), [], "the one that is left does nothing");
+        assert_eq!(app.up(1), []);
+        app.layout.items[1].pad.follows = false;
+        app.down(&at("item-1", 0, -30.0, 0.0));
+        app.down(&at("item-1", 1, 30.0, 0.0));
+        assert_eq!(slide(&mut app)[0], Do::Scroll(0, 1));
+    }
+
+    #[test]
+    fn each_trackpad_is_set_by_itself() {
+        let mut app = app();
+        tap(&mut app, "edit");
+        for _ in 0..2 {
+            tap(&mut app, "add");
+            tap(&mut app, "kind Trackpad");
+        }
+        let (a, b) = (app.layout.items.len() - 2, app.layout.items.len() - 1);
+        assert_eq!(app.page, Page::Edit(Some(b)));
+        tap(&mut app, "pad");
+        for one in ["click left", "side Above", "tap Right click", "two Nothing", "scroll", "faster", "faster"] {
+            assert_eq!(tap(&mut app, one), [Do::Draw, Do::Keep], "{one}");
+        }
+        assert_eq!(control(&app, "now").label, "Speed 2.0");
+        tap(&mut app, "back");
+        tap(&mut app, "done");
+        let count = |app: &App, n: usize| {
+            app.controls()
+                .iter()
+                .filter(|c| c.id == format!("item-{n}") || c.id.starts_with(&format!("item-{n} ")))
+                .count()
+        };
+        assert_eq!((count(&app, a), count(&app, b)), (3, 2), "one has both clicks, the other only the right one");
+        assert_eq!(app.down(&at(&format!("item-{b} 1"), 0, 0.0, 0.0))[0], press("Right click"));
+        assert_eq!(control(&app, &format!("item-{b} 1")).look, Look::Pressed);
+        // held with one finger while another moves: that drags
+        app.down(&at(&format!("item-{b}"), 1, 0.0, 0.0));
+        app.moved(&at(&format!("item-{b}"), 1, 10.0, 0.0));
+        assert_eq!(app.moved(&at(&format!("item-{b}"), 1, 20.0, 0.0)), [Do::Move(20.0, 0.0)]);
+        assert_eq!(app.up(0)[0], release("Right click"));
+        assert_eq!(app.down(&at(&format!("item-{a} 1"), 0, 0.0, 0.0))[0], press("Left click"));
+    }
+
+    #[test]
+    fn clicks_as_buttons_of_their_own() {
+        let mut app = app();
+        tap(&mut app, "edit");
+        tap(&mut app, "add");
+        tap(&mut app, "kind Right button");
+        let n = app.layout.items.len() - 1;
+        assert_eq!(control(&app, &format!("item-{n}")).icon.unwrap().name(), "mouse-right");
+        // and any other button can have one, with a key if you like
+        tap(&mut app, "item-3");
+        tap(&mut app, "key");
+        tap(&mut app, "key Ctrl");
+        tap(&mut app, "mouse");
+        tap(&mut app, "key Left click");
+        assert_eq!(app.layout.items[3].keys, ["Ctrl", "Left click"]);
+        tap(&mut app, "back");
+        tap(&mut app, "done");
+        assert_eq!(app.down(&at(&format!("item-{n}"), 0, 0.0, 0.0))[0], press("Right click"));
+        // the permission for the mouse goes, and that for keys stays
+        app.down(&at("item-1", 1, 0.0, 0.0));
+        assert_eq!(app.may_use(true, false), [release("Space"), Do::Draw]);
+        assert!(app.controls().iter().any(|c| c.label == "Mouse is off"));
+    }
+
     #[test]
     fn it_says_when_keys_are_off() {
         let mut app = with(Kind::Switch, Way::Hold);
         tap(&mut app, "item-1");
-        app.may_press(false);
+        app.may_use(false, true);
         assert!(app.controls().iter().any(|c| c.label == "Keys are off"));
         assert_eq!(control(&app, "item-1").at.0, -1.0, "it does not look as if it held something");
         assert_eq!(keys(app.up(7)), []);
@@ -1359,14 +1842,28 @@ mod tests {
             tap(&mut app, "back");
             for (n, (kind, _)) in Kind::ALL.iter().enumerate() {
                 app.layout.items[1].become_a(*kind);
+                app.keep_on_screen(1);
                 tap(&mut app, "item-1");
                 check(&app);
+                if *kind == Kind::Trackpad {
+                    tap(&mut app, "pad");
+                    check(&app);
+                    tap(&mut app, "back");
+                    continue;
+                }
                 tap(&mut app, "key");
                 check(&app);
                 assert!(app.controls().iter().any(|c| c.id == "key Right"), "the last key is there");
                 tap(&mut app, "other");
                 check(&app);
+                tap(&mut app, "mouse");
+                check(&app);
+                for (key, ..) in ACTS {
+                    tap(&mut app, &format!("key {key}"));
+                    check(&app);
+                }
                 tap(&mut app, "back");
+                check(&app);
                 tap(&mut app, "look");
                 check(&app);
                 tap(&mut app, "back");
@@ -1376,6 +1873,13 @@ mod tests {
                     app.go(Page::Edit(Some(1)));
                 }
             }
+            // as many trackpads as there may be
+            app.layout.items.clear();
+            while app.has_room() {
+                app.layout.items.push(Item::new(Kind::Trackpad));
+            }
+            app.go(Page::Edit(Some(0)));
+            check(&app);
             // as many of the largest as there may be
             app.layout.items = vec![Item { size: LARGE, ..Item::new(Kind::KeyRow) }; MOST];
             check(&app);
@@ -1392,5 +1896,6 @@ mod tests {
             assert!(zohara_extension::keys::code(key).is_some(), "{key}");
             assert!(short(key).chars().count() <= 5, "{key}");
         }
+        assert!(ACTS.iter().all(|(name, ..)| short(name).chars().count() <= 5));
     }
 }

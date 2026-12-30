@@ -1,4 +1,4 @@
-//! The pictures a control can have. They are Tabler Icons (MIT): `scripts/icons.py` makes `icons.txt` from them.
+//! The pictures a control can have. Most are Tabler Icons (MIT), those of the mouse are Zohara's own: `scripts/icons.py` makes `icons.txt` from them.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;

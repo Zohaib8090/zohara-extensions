@@ -29,7 +29,17 @@ pub enum Kind {
     Side,
     Throttle,
     Rocker,
+    /// Moves the pointer.
+    Trackpad,
 }
+
+/// Round buttons that are ready with what people look for by name: the clicks of a mouse and its wheel.
+pub const READY: [(&str, &str); 4] = [
+    ("Left button", crate::mouse::LEFT),
+    ("Right button", crate::mouse::RIGHT),
+    ("Scroll up", "Wheel up"),
+    ("Scroll down", "Wheel down"),
+];
 
 /// What a button does with its keys while a finger is on it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,7 +63,7 @@ impl Way {
 
 impl Kind {
     /// All of them with the names on the page where they are chosen.
-    pub const ALL: [(Self, &str); 22] = [
+    pub const ALL: [(Self, &str); 23] = [
         (Self::Round, "Round"),
         (Self::Square, "Square"),
         (Self::Wide, "Wide"),
@@ -76,12 +86,13 @@ impl Kind {
         (Self::Side, "Side slider"),
         (Self::Throttle, "Throttle"),
         (Self::Rocker, "Rocker"),
+        (Self::Trackpad, "Trackpad"),
     ];
 
     pub fn shape(self) -> Shape {
         match self {
             Self::Round => Shape::Circle,
-            Self::Square | Self::Swipe => Shape::Box,
+            Self::Square | Self::Swipe | Self::Trackpad => Shape::Box,
             Self::Wide | Self::Tall => Shape::Pill,
             Self::Diamond => Shape::Diamond,
             Self::Hexagon => Shape::Hexagon,
@@ -115,6 +126,7 @@ impl Kind {
             Self::KeyRow => (2.6, 0.7),
             Self::Side => (2.2, 0.7),
             Self::Throttle => (0.7, 2.2),
+            Self::Trackpad => (1.4, 1.1),
             Self::Rocker => (0.8, 1.7),
             _ => (1.0, 1.0),
         }
@@ -143,6 +155,7 @@ impl Kind {
             Self::Wheel | Self::Side => &["A", "D"],
             Self::Throttle => &["W", "S"],
             Self::Rocker => &["PageUp", "PageDown"],
+            Self::Trackpad => &[],
             _ => &["F"],
         };
         keys.iter().map(|k| k.to_string()).collect()
@@ -153,6 +166,7 @@ impl Kind {
         match self {
             Self::Stick | Self::FourWays | Self::Cross | Self::Swipe | Self::FourButtons | Self::Wheel => 150.0,
             Self::KeyRow | Self::Side | Self::Throttle => 88.0,
+            Self::Trackpad => 170.0,
             _ => 72.0,
         }
     }
@@ -211,7 +225,7 @@ mod tests {
             assert!(Kind::ALL[..n].iter().all(|(k, other)| k != kind && other != name), "{name} twice");
             assert!(name.chars().count() <= 12, "{name}");
             let (places, keys) = (kind.places().len(), kind.keys());
-            assert_eq!(keys.len(), places.max(1), "{name}");
+            assert_eq!(keys.len(), if *kind == Kind::Trackpad { 0 } else { places.max(1) }, "{name}");
             assert!(keys.iter().all(|k| zohara_extension::keys::code(k).is_some()), "{name}");
             assert!(places <= kind.shape().places() || *kind == Kind::Swipe, "{name}");
         }

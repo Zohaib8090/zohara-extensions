@@ -19,6 +19,15 @@
       "versions": {
         "1": { "KDE": ["kde-fake-input", "virtual-keyboard"], "*": ["virtual-keyboard"] }
       }
+    },
+    "pointer": {
+      "permission": {
+        "title": "Move the pointer and click",
+        "explain": "Moves the pointer, clicks and scrolls like a mouse, while your finger is on one of its controls. Allow this only for extensions you trust: a click can confirm things"
+      },
+      "versions": {
+        "1": { "KDE": ["kde-fake-input", "virtual-pointer"], "*": ["virtual-pointer"] }
+      }
     }
   }
 }

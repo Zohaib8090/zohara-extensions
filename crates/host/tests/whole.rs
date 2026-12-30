@@ -247,7 +247,7 @@ fn a_key_is_mapped_on_the_screen_and_kept() {
     tap(SPACE.0, SPACE.1);
     tap(501.0, 73.0); // Keys
     tap(640.0 - 4.0 * 76.0, 0.58 * 720.0 - 60.0); // Q: second in the second row
-    tap(584.0, 27.0); // Back
+    tap(538.0, 27.0); // Back
     tap(680.0, 27.0); // Done
     assert_eq!(w.keys(), [], "nothing was pressed on the way");
     w.desktop.down(0, SPACE.0, SPACE.1);
@@ -259,7 +259,7 @@ fn a_key_is_mapped_on_the_screen_and_kept() {
     w.desktop.up(0);
     tap(640.0 + 26.0, 29.0); // Edit
     tap(598.0, 27.0); // Add
-    tap(1015.0, 264.0); // Switch: last in the second row
+    tap(640.0 + 150.0, 264.0); // Switch: the fifth in the second row
     tap(680.0, 27.0); // Done
     tap(640.0, 360.0);
     assert_eq!(w.keys().last(), Some(&(33, true)), "F stays down without a finger");
@@ -293,13 +293,74 @@ fn a_button_that_repeats() {
     assert_eq!(w.keys().len(), keys.len(), "it ends with the finger");
 }
 
+/// Two trackpads and a click button of their own, as somebody might have them in a game.
+#[test]
+fn trackpads_and_clicks() {
+    let mut w = World::new("mouse", true).with_touch_controls();
+    let folder = w.folder.join(".local/share/zohara/extensions").join(TOUCH);
+    std::fs::create_dir_all(&folder).unwrap();
+    let pad = json!({"x": 0.3, "y": 0.5, "size": 170, "kind": "trackpad", "keys": []});
+    let other = json!({"x": 0.7, "y": 0.5, "size": 170, "kind": "trackpad", "keys": [], "pad": {"left": false, "speed": 1.0, "tap": "right"}});
+    let click = json!({"x": 0.5, "y": 0.8, "size": 80, "keys": ["Right click"]});
+    std::fs::write(folder.join("layout.json"), json!({"items": [pad, other, click], "opacity": 0.5}).to_string())
+        .unwrap();
+    w.allow(TOUCH, &["overlay", "keys", "pointer"]);
+    w.start();
+    wait("the controls", || w.desktop.seen().shown == 1);
+    let ((x, y), (left, right)) = ((0.3 * 1280.0, 330.0), (0x110, 0x111));
+    let buttons = || w.desktop.seen().buttons;
+
+    w.desktop.down(0, x, y);
+    w.desktop.up(0);
+    wait("a tap clicks", || buttons() == [(left, true), (left, false)]);
+    a_moment();
+    w.desktop.down(0, x, y);
+    [10.0, 20.0, 60.0].iter().for_each(|by| w.desktop.moved(0, x + by, y));
+    wait("the pointer goes", || w.desktop.seen().moved == (80.0, 0.0));
+    w.desktop.up(0);
+    // its left button, held
+    assert!(w.desktop.down(0, x - 50.0, 435.0));
+    wait("left goes down", || buttons().last() == Some(&(left, true)));
+    w.desktop.up(0);
+    wait("and up", || buttons().last() == Some(&(left, false)));
+    // the other one has only the right button, as wide as itself, and a tap is a right click
+    w.desktop.down(0, 0.7 * 1280.0 - 50.0, 435.0);
+    wait("right goes down", || buttons().last() == Some(&(right, true)));
+    w.desktop.up(0);
+    wait("and up", || buttons().len() == 6);
+    w.desktop.down(0, 640.0, 0.8 * 720.0);
+    wait("the button", || buttons().len() == 7 && buttons()[6] == (right, true));
+    w.desktop.up(0);
+    wait("and up", || buttons().len() == 8);
+    // two fingers
+    w.desktop.down(0, x - 40.0, y);
+    w.desktop.down(1, x + 40.0, y);
+    for by in 1..=6 {
+        w.desktop.moved(0, x - 40.0, y - f64::from(by) * 10.0);
+        w.desktop.moved(1, x + 40.0, y - f64::from(by) * 10.0);
+    }
+    wait("the wheel", || w.desktop.seen().scrolled == (0, 2));
+    // the permission is taken back while a button is held
+    w.desktop.up(0);
+    w.desktop.up(1);
+    w.desktop.down(0, 640.0, 0.8 * 720.0);
+    wait("the button again", || buttons().len() == 9);
+    w.allow(TOUCH, &["overlay", "keys"]);
+    wait("it goes up", || buttons().len() == 10 && buttons()[9] == (right, false));
+    w.desktop.up(0);
+    w.desktop.down(0, x, y);
+    w.desktop.up(0);
+    a_moment();
+    assert_eq!((buttons().len(), w.keys()), (10, vec![]));
+}
+
 #[test]
 fn a_desktop_without_a_way_to_press_keys() {
     let mut w = World::new("nokeys", false).with_touch_controls();
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
-    assert_eq!(w.status()["apis"], json!({"overlay/1": "layer-shell", "keys/1": null}));
+    assert_eq!(w.status()["apis"], json!({"overlay/1": "layer-shell", "keys/1": null, "pointer/1": null}));
 }
 
 #[test]
