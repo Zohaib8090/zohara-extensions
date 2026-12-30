@@ -36,7 +36,7 @@ jobs:
           pacman -Syu --noconfirm --needed base-devel git rust pkgconf gtk4 gtk4-layer-shell libinput libxkbcommon libglvnd mesa pam seatd systemd-libs \
             wayland libpulse glib2 dbus python sway grim foot imagemagick ttf-dejavu adwaita-icon-theme
           useradd -m tester
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -54,8 +54,15 @@ jobs:
           cd desktop
           cargo build --locked -p zohara-shell
           cd compositor
-          cargo build --locked --features nested --bin zohara-session
+          cargo build --locked --features drm,nested --bin zohara-session
           install -m755 ../target/debug/zohara-shell target/debug/zohara-session /usr/bin/
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+            desktop/compositor/target
+          key: desktop-${{ hashFiles('desktop/Cargo.lock', 'desktop/compositor/Cargo.lock') }}-${{ github.run_id }}
       - name: Try the themes
         run: |
           for theme in keyboard-themes/*; do
