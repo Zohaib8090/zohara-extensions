@@ -41,8 +41,8 @@ package_zohara-extension-touch-controls() {
 package_zohara-extension-shortcut-pad() {
   pkgdesc="Copy, paste, undo and any other shortcut as floating buttons on the screen"
   license=(MIT)
-  # the pictures, forms and styles of the buttons came with this version
-  depends=("zohara-extensions>=0.2.0" gcc-libs)
+  # with an older one its pages may not open on Plasma
+  depends=("zohara-extensions>=0.3.0" gcc-libs)
   cd "$startdir/.."
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.shortcut-pad"
   install -Dm755 target/release/shortcut-pad -t "$to/"

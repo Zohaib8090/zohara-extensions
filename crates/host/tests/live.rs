@@ -507,6 +507,12 @@ fn the_shortcut_pad_works_in_a_text_editor() {
     tap(w / 2.0 - 225.0, 296.0);
     picture("-pad-shortcuts");
     tap(w / 2.0 - 56.0, 27.0);
+    // a button that is chosen, and everything about the pad
+    button(copy);
+    picture("-pad-chosen");
+    tap(w / 2.0 + 12.0, 27.0);
+    picture("-pad-settings");
+    tap(w / 2.0 - 54.0, 27.0);
     tap(w / 2.0 + 100.0, 27.0);
 
     let saved = |what: &str, times: usize| {
