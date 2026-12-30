@@ -52,7 +52,7 @@ Twitch gives each program a client ID. Register one at [dev.twitch.tv/console](h
 - **Category**: Chat Bot or Application Integration.
 - **Client type**: **Public**. With the other one it does not work without a secret, which a program that everybody can read cannot have.
 
-Then put the client ID into `services.json`. Without it, Stream chat says that Twitch is not available in this version yet, and YouTube works all the same.
+Then put the client ID into `services.json`, and take "Twitch is not available yet" out of `extension.json` and `packaging/PKGBUILD`. Without it, Stream chat says that Twitch is not available in this version yet, and YouTube works all the same.
 
 ## License
 

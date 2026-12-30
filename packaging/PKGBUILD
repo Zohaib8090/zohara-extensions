@@ -58,7 +58,7 @@ for _theme in "${_themes[@]}"; do
 done
 
 package_zohara-extension-stream-chat() {
-  pkgdesc="Your viewers' live chat from Twitch and YouTube, see-through over the game"
+  pkgdesc="Your viewers' live chat from YouTube, see-through over the game. Twitch is not available yet"
   depends=("zohara-extensions>=0.3.0" gcc-libs)
   cd "$startdir/.."
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.stream-chat"

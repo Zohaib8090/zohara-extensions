@@ -2,7 +2,7 @@
   "format": 1,
   "id": "os.zohara.stream-chat",
   "name": "Stream chat",
-  "summary": "Your viewers' live chat from Twitch and YouTube, see-through over the game",
+  "summary": "Your viewers' live chat from YouTube, see-through over the game. Twitch is not available yet",
   "publisher": "Zohara",
   "version": "0.1.0",
   "run": "stream-chat",

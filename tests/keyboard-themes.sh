@@ -43,9 +43,7 @@ mode() { sed -i "0,/^mode = .*/s//mode = \"$1\"/" "$look"; sleep 1.5; }
 choose() { printf '{"format":1,"enabled":%s,"extensions":{"%s":{"on":true}}}' "$1" "$2" > "$choices.new"; mv "$choices.new" "$choices"; sleep 1.2; }
 # a corner of the board, left of the first key: its colour says which look is there
 corner() { magick "$pictures/$1.png" -format '%[hex:p{2,'"$top"'}]' info: | cut -c1-6; }
-# in a window the desktop turns its output upside down for the drawing, and takes the mouse upside down too (absolute_location in its input.rs); on a real
-# screen neither happens
-press() { echo "move $1 $((800 - $2))" >&7; sleep 0.2; echo down >&7; sleep 0.4; [ -z "${3:-}" ] || picture "$3"; echo up >&7; sleep 0.3; }
+press() { echo "move $1 $2" >&7; sleep 0.2; echo down >&7; sleep 0.4; [ -z "${3:-}" ] || picture "$3"; echo up >&7; sleep 0.3; }
 typed() { tr -d '\n' < "$HOME/typed"; }
 
 picture 0-desktop
