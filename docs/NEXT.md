@@ -3,7 +3,8 @@
 ## What was tried
 
 The tests put a finger on the touch controls, and a window gets the key: on a stand-in for the desktop, and with the installed packages on Sway and on KWin
-(Plasma's own compositor), each without a real screen. Not tried yet: a real touch screen, a whole Plasma session, a game, and Zohara's own desktop.
+(Plasma's own compositor), each without a real screen. On Zohara's own compositor, in a window, the same is done with a mouse press
+(`.github/workflows/zohara-desktop.yml`). Not tried yet: a real touch screen, a whole Plasma or Zohara session, a game.
 
 ## Next
 

@@ -208,6 +208,10 @@ fn a_real_desktop_passes_the_keys_on() {
     let shm: WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
     let seat: WlSeat = globals.bind(&qh, 1..=5, ()).unwrap();
     let _output: WlOutput = globals.bind(&qh, 1..=2, ()).unwrap();
+    if std::env::var_os("ZOHARA_RUN").is_some() {
+        let offered = globals.contents().with_list(|l| l.iter().any(|g| g.interface.contains("virtual_keyboard")));
+        assert!(!offered, "a program that the desktop did not start itself is not offered to press keys");
+    }
     let outside = std::env::var_os("ZOHARA_OUTSIDE").map(|display| {
         let folder = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
         let stream = std::os::unix::net::UnixStream::connect(folder.join(display)).unwrap();
