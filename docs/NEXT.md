@@ -7,6 +7,15 @@ The tests put a finger on the touch controls, and a window gets the key: on a st
 On KWin and on Zohara's a trackpad also moves the pointer to a window, clicks there and scrolls
 (`.github/workflows/zohara-desktop.yml`). Not tried yet: a real touch screen, a whole Plasma or Zohara session, a game.
 
+Controllers were tried without a real one. Linux itself takes them from the test, so everything after the cable is the real thing:
+
+- An Xbox 360 controller, made from what Linux's driver for it says about one: a key, both sticks, the triggers, the cross, unplugged while buttons are held, and plugged in again. The
+  same with the installed packages on Sway, on KWin and on Zohara's own compositor in a window, where a key and a click reach a window.
+- A PlayStation 5 controller, whose reports go through Linux's own driver for it.
+- A keyboard that also claims to be a controller: its file is never opened. And a locked screen, with a stand-in for `logind`.
+
+Not tried: a real controller on any of these, Bluetooth, Nintendo and Xbox Series controllers (only their numbers, in `controllers.rs`), the lock of a real Plasma session.
+
 ## Next
 
 1. **Keys on Zohara's own desktop** and the mouse there need the branch `mouse-and-trackpad` of `zohara-desktop`. An older one shows the controls, and says at the top that keys are off.

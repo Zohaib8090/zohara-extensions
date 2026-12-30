@@ -581,6 +581,31 @@ fn what_a_button_does_is_changed_on_the_screen_and_kept() {
     wait("Q", || w.keys() == [(16, true)]);
     let kept: Value = serde_json::from_str(&w.kept(CONTROLLER, "sets.json")).unwrap();
     assert_eq!(kept["sets"][0]["buttons"]["east"]["keys"], json!(["Q"]));
+    pad.key(0x131, false);
+
+    // another program hears it too, until it is told not to
+    let mut other = evdev::Device::open(&file).unwrap();
+    other.set_nonblocking(true).unwrap();
+    let mut hears = |pad: &mut Made| {
+        pad.key(A, true);
+        pad.key(A, false);
+        a_moment();
+        other.fetch_events().is_ok_and(|all| all.count() > 0)
+    };
+    assert!(hears(&mut pad));
+    w.tap(640.0 + 130.0, 27.0);
+    w.tap(715.0, 27.0); // Options
+    w.tap(778.0, 216.0); // Hear nothing
+    assert!(!hears(&mut pad), "it is for this one alone");
+    w.tap(640.0, 27.0); // Back
+    w.tap(461.0, 27.0); // Done
+    let before = w.keys().len();
+    pad.key(A, true);
+    wait("Space", || w.keys().len() > before);
+    pad.key(A, false);
+    w.allow(CONTROLLER, &["keys", "overlay", "pointer"]);
+    wait("nobody listens", || !w.has_open(&file));
+    assert!(hears(&mut pad), "and given back");
 }
 
 #[test]
