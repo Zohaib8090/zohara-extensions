@@ -24,10 +24,10 @@
     "held-letter": "#0c0c0c"
   },
   "light": {
-    "board": "#1a1a1a",
+    "board": "#0d0d0d",
     "key": "#fffef9",
     "letter": "#141414",
-    "special": "#1a1a1a",
+    "special": "#2b2b2b",
     "special-letter": "#fffef9",
     "pressed": "#f6cf3a",
     "pressed-letter": "#141414",

@@ -49,10 +49,11 @@ typed() { tr -d '\n' < "$HOME/typed"; }
 picture 0-desktop
 keyboard
 picture 1-normal-dark
-# the keyboard is the last 300 pixels above the bar: where it starts, from the first row that changed
-top=$(magick "$pictures/0-desktop.png" "$pictures/1-normal-dark.png" -crop 4x800+0+0 +repage -compose difference -composite -threshold 2% -format '%@' info: | sed 's/.*+//')
+# where the keyboard starts: the Q key is the first thing that changed there, 8 pixels below its upper edge
+top=$(magick "$pictures/0-desktop.png" "$pictures/1-normal-dark.png" -crop 40x740+40+0 +repage -compose difference -composite -threshold 2% -format '%@' info: | sed 's/.*+//')
+top=$((top - 8))
 echo "the keyboard starts at $top"
-[ "$top" -gt 300 ] || { echo "FAILED: no keyboard was shown"; tail -50 "$pictures"/*.log; exit 1; }
+[ "$top" -gt 300 ] && [ "$top" -lt 500 ] || { echo "FAILED: no keyboard was shown"; tail -50 "$pictures"/*.log; exit 1; }
 q=$((top + 34)) shift=$((top + 34 + 116))
 top=$((top + 2))
 normal=$(corner 1-normal-dark)
