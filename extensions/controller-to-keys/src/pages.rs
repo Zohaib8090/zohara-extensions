@@ -116,10 +116,10 @@ struct Places {
 }
 
 fn places(kind: Kind) -> Places {
-    let (upper, lower) = ((-330.0, -30.0), (-190.0, 115.0));
-    let right = (190.0, 115.0);
+    let (upper, lower) = ((-330.0, -30.0), (-184.0, 115.0));
+    let right = (184.0, 115.0);
     if kind == Kind::Playstation {
-        return Places { left: lower, cross: upper, right, press_left: (-190.0, 214.0) };
+        return Places { left: lower, cross: upper, right, press_left: (-184.0, 214.0) };
     }
     Places { left: upper, cross: lower, right, press_left: (-330.0, 68.0) }
 }
@@ -217,7 +217,7 @@ impl App {
             ("left-bumper", (-330.0, -170.0)),
             ("right-bumper", (330.0, -170.0)),
             ("left-stick", spots.press_left),
-            ("right-stick", (190.0, 214.0)),
+            ("right-stick", (184.0, 214.0)),
         ] {
             pair(button, at, 88.0);
         }

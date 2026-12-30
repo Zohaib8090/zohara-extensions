@@ -21,6 +21,7 @@ extensions, so there is nothing that could answer a call.
 | `crates/host` | `zohara-extensions`, the one program that starts extensions, checks permissions and does what they ask |
 | `crates/sdk` | `zohara-extension`, for writing an extension in Rust |
 | `extensions/touch-controls` | The first extension: controls on a touch screen that press keys |
+| `extensions/controller-to-keys` | [Controller to keys](extensions/controller-to-keys/README.md): plays games that only know a keyboard and a mouse with a game controller |
 | `data/api.json` | Which part of the system answers each API |
 
 ## Read next
@@ -38,7 +39,7 @@ extensions, so there is nothing that could answer a call.
 cargo test
 ```
 
-Needs the libxkbcommon headers and `bubblewrap`. The tests start the real program against a stand-in for the desktop, with the
+Needs the headers of libxkbcommon and libdbus, and `bubblewrap`. The tests start the real program against a stand-in for the desktop, with the
 real sandbox and the real touch controls, and put a finger on them.
 
 ## License

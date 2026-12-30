@@ -66,7 +66,7 @@ else
   mkdir -p "$XDG_CONFIG_HOME/zohara"
   echo "{\"format\":1,\"enabled\":true,\"extensions\":{$allow}}" > "$XDG_CONFIG_HOME/zohara/extensions.json"
   unset ZOHARA_PICTURE
-  [ "$which" != zohara ] || export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara.png"
+  [ "$which" != zohara ] || export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara\${NAME:+-\$NAME}.png"
   WAYLAND_DEBUG=1 LIBGL_ALWAYS_SOFTWARE=1 WAYLAND_DISPLAY=$socket "$ZOHARA_SESSION" --nested > "pictures/$which.log" 2>&1 &
   desktop="$desktop $!"
   socket=

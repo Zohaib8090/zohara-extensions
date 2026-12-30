@@ -38,6 +38,7 @@ up for it, or it becomes version 2. The tests in `crates/host/tests` say what ve
 | `virtual-keyboard` | `zwp_virtual_keyboard_v1` | Sway and others, and Zohara's own desktop, which gives it only to a program that it started itself. So on that desktop the host asks to be started: `extensions start` on the compositor's control socket |
 | `virtual-pointer` | `zwlr_virtual_pointer_v1` | The same as `virtual-keyboard` |
 | `kde-fake-input` | `org_kde_kwin_fake_input` | Plasma, for keys and the mouse |
+| `evdev` | Linux's own files for controllers in `/dev/input` | Everywhere. systemd gives them to the person at the screen, and to nobody else |
 
 ## Lines
 
@@ -128,8 +129,8 @@ Permission: `keys`. Presses keys in the program that is in use.
 Keys are named by where they are on a US keyboard: `A` to `Z`, `0` to `9`, `F1` to `F12`, `Up`, `Down`, `Left`, `Right`, `Enter`, `Space`, `Tab`,
 `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `Shift`, `Ctrl`, `Alt`, `CapsLock`, and `-` `=` `[` `]` `;` `'` `` ` `` `\` `,` `.` `/`.
 
-**A key can only be pressed while a finger is on one of the extension's own controls**, or a quarter of a second after. One touch is
-good for four different keys, pressed as often as you like: a stick needs four, and so does Ctrl+Shift+Alt with a key. Otherwise the answer is `not-now`. This keeps an extension from typing by itself; a macro player would need another API, with its own permission.
+**A key can only be pressed while a finger is on one of the extension's own controls** or a button of a [controller](#controller1-game-controllers) is held that it hears, or a
+quarter of a second after. One touch or one press is good for four different keys, pressed as often as you like: a stick needs four, and so does Ctrl+Shift+Alt with a key. Otherwise the answer is `not-now`. This keeps an extension from typing by itself; a macro player would need another API, with its own permission.
 
 Refused always: the Super key, and what Ctrl+Alt does with the function keys, Delete and Backspace.
 
@@ -144,10 +145,45 @@ Permission: `pointer`. Moves the pointer, clicks and scrolls. New in version 0.3
 - **`scroll`** `{"y": 1}`: steps of the wheel, to the right (`x`) and down (`y`), at most 10
 - **`release-all`**
 
-As with keys, **all of it works only while a finger is on one of the extension's own controls**, or a quarter of a second after; otherwise the answer is `not-now`. Buttons
+As with keys, **all of it works only while a finger is on one of the extension's own controls or a button of a controller is held**, or a quarter of a second after; otherwise the answer is `not-now`. Buttons
 still held are released when the extension ends, crashes, is switched off, or loses the permission.
 
 - When the person uses a real mouse on a control instead of a finger, nothing happens: the pointer is then on the control, and moving it would move that "finger".
 - A click while the pointer is over one of the controls reaches that control and not the program below, and is ignored.
 - Plasma and Sway look for what is under the pointer only when no finger is on the screen. A click made while a finger is still down goes to the window that the pointer was
   over when the finger came down. Zohara's own desktop has no such limit.
+
+## `controller/1`: game controllers
+
+Permission: `controller`. Hears the buttons and sticks of game controllers. New in version 0.4 of the package `zohara-extensions`.
+
+- **`listen`** `{"alone": false}`: from now on. With `alone` other programs do not hear the controllers meanwhile. Again to change that
+- **`stop`**
+
+No controller is open before the first `listen`, nor after the last extension has stopped.
+
+**Events**
+
+- `connected` `{"controller": 1, "name": "…", "kind": "xbox", "buttons": ["south", …], "sticks": ["left", "right"], "triggers": ["left", "right"]}`: for each that is there, and
+  when one is plugged in. `controller` is its number until it is gone. `kind` is `xbox`, `playstation`, `nintendo` or `other`, for what is printed on the buttons.
+- `gone` `{"controller"}`: unplugged, or nobody is to hear it now, as while the screen is locked. Take all of its buttons as released. It comes back with `connected`.
+- `down`, `up` `{"controller", "button"}`
+- `tilt` `{"controller", "stick", "x", "y"}`: where a stick is, to the right and down, from -1 to 1 in hundredths. A stick at rest is seldom quite at 0
+- `pull` `{"controller", "trigger", "to"}`: how far, from 0 to 1. A trigger that is only a button is at 0 or at 1
+
+Buttons are named by where they are: `south` is A on an Xbox controller, a cross on a PlayStation one, B on a Nintendo one.
+
+| | |
+| --- | --- |
+| `south`, `east`, `west`, `north` | The four at the right |
+| `up`, `down`, `left`, `right` | The cross |
+| `left-bumper`, `right-bumper` | Above the triggers |
+| `left-stick`, `right-stick` | The sticks, pressed |
+| `select`, `start`, `guide`, `share` | In the middle |
+| `paddle-1` to `paddle-4` | At the back: upper right, lower right, upper left, lower left |
+| `more-1` to `more-14` | On a controller that does not say where its buttons are |
+
+**A button that is held counts as a finger on a control** for `keys/1` and `pointer/1`, for the extensions that listen. So does a stick or a trigger that is a tenth of its way from
+its rest.
+
+Left out on purpose: serial numbers and Bluetooth addresses. Not there yet: vibration, movement, lights.

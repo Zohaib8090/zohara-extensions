@@ -60,6 +60,21 @@ for line in sys.stdin:
         call("keys/1.release", key="Space")
 ```
 
+## With a game controller
+
+`"needs": { "controller": 1, "keys": 1 }`, and:
+
+```rust
+zohara.listen(false)?;
+while let Some(event) = zohara.next() {
+    match event {
+        Event::ButtonDown(b) if b.button == "south" => zohara.press("Space")?,
+        Event::ButtonUp(_) | Event::Gone(_) => zohara.release_all()?,
+        _ => {}
+    }
+}
+```
+
 ## Try it
 
 ```sh

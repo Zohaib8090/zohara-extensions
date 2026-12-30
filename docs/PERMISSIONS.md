@@ -34,8 +34,8 @@ This is the strongest one here. **Whoever can press keys can type a command into
 
 | Could try to | What stops it |
 | --- | --- |
-| Type while you are not looking | Keys only work while your finger is on its control |
-| Type a whole command in one touch | Four different keys for each touch |
+| Type while you are not looking | Keys only work while your finger is on its control, or you hold a button of a controller that it may hear |
+| Type a whole command in one touch | Four different keys for each touch or press |
 | Type on the lock screen | The lock screen is above every control, so there is no touch, and without a touch no key |
 | Leave a key stuck | The host remembers what is held and releases it |
 | Close the session or open a console | Super and the Ctrl+Alt combinations are refused |
@@ -56,6 +56,20 @@ What stays possible: a dishonest extension can press other keys than its label s
 | Leave a button stuck | The host remembers what is held and releases it, and so does the desktop |
 
 What stays possible: a dishonest extension can click somewhere else than you meant while your finger is on its control.
+
+### `controller`: use game controllers
+
+Of what goes into a computer this is the harmless part: nobody types a password on a controller. The danger is next to it, since Linux has a keyboard and a controller in the same folder.
+
+| Could try to | What stops it |
+| --- | --- |
+| Hear a keyboard or a mouse this way | The extension never gets a file. The host reads what a device is before it opens it, and leaves anything alone that has the keys of a keyboard. Of a controller it passes on only the buttons and sticks on a fixed list. And systemd lets the person open controllers, but not keyboards |
+| Type on the lock screen, where no touch is needed for it | The host lets go of all controllers while the screen is locked or somebody else uses the computer. `logind` tells it, as Plasma tells `logind`. Zohara's own desktop drops the keys of extensions behind its lock itself |
+| Keep a controller from a game for good | With `alone` it can, for as long as it runs. Turning it off in Settings gives the controller back |
+| Recognize a person by their controller | No serial number and no address, only the model |
+
+What stays possible: pressing keys while you play, four with each press. That needs the permission `keys`. On a desktop that does not tell `logind` about its lock (Sway with
+`swaylock` alone), a controller can type there.
 
 ## For later: seeing all input
 
