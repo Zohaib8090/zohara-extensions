@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use desktop::Desktop;
 use serde_json::{Value, json};
+use zohara_extension_protocol::keyboard_theme::KeyboardTheme;
 use zohara_extension_protocol::manifest::Manifest;
 
 const TOUCH: &str = "os.zohara.touch-controls";
@@ -359,6 +360,11 @@ fn the_keyboard_themes_are_good() {
         assert_eq!(m.id, format!("os.zohara.keyboard-{name}"));
         names.push(name);
     }
+    // and the example that people start from
+    let page = std::fs::read_to_string(Path::new(REPOSITORY).join("docs/KEYBOARD-THEMES.md")).unwrap();
+    let examples: Vec<&str> = page.split("```json\n").skip(1).map(|p| p.split("```").next().unwrap()).collect();
+    assert_eq!(Manifest::parse(examples[0]).unwrap().keyboard_theme.as_deref(), Some("theme.json"));
+    KeyboardTheme::parse(examples[1]).unwrap();
     names.sort();
     let recipe = std::fs::read_to_string(Path::new(REPOSITORY).join("packaging/PKGBUILD")).unwrap();
     assert!(recipe.contains(&format!("_themes=({})", names.join(" "))), "packaging/PKGBUILD lists {names:?}");
