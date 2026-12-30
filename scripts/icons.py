@@ -48,8 +48,8 @@ GROUPS = {
 # Drawn for Zohara: Tabler has none that says which button of a mouse.
 MOUSE = "M12 3C15.31 3 18 5.69 18 9L18 15C18 18.31 15.31 21 12 21C8.69 21 6 18.31 6 15L6 9C6 5.69 8.69 3 12 3Z"
 OWN = {
-    "mouse-left": MOUSE + "M6 11L18 11M12 3L12 11M9 6L9 9",
-    "mouse-right": MOUSE + "M6 11L18 11M12 3L12 11M15 6L15 9",
+    "mouse-left": MOUSE + "M6 11L12 11L12 3M9 5.5L9 9",
+    "mouse-right": MOUSE + "M18 11L12 11L12 3M15 5.5L15 9",
     "mouse-middle": MOUSE + "M12 6L12 10",
     "wheel-up": MOUSE + "M9 9L12 6L15 9M12 6L12 13",
     "wheel-down": MOUSE + "M9 10L12 13L15 10M12 6L12 13",

@@ -45,6 +45,18 @@ taking the permission back lets go.
 
 What stays possible: a dishonest extension can press other keys than its label says, a few with each touch.
 
+### `pointer`: move the pointer and click
+
+**Whoever can click can say yes to a question on the screen**, so it is a permission of its own, and Settings says that a click can confirm things.
+
+| Could try to | What stops it |
+| --- | --- |
+| Click while you are not looking | It only works while your finger is on its control |
+| Unlock or answer for you | Nothing works on the lock screen. On Zohara's own desktop it cannot press while the password dialog or the picker of a screen share is open |
+| Leave a button stuck | The host remembers what is held and releases it, and so does the desktop |
+
+What stays possible: a dishonest extension can click somewhere else than you meant while your finger is on its control.
+
 ## For later: seeing all input
 
 Zohara Extensions is meant to allow taking input too, and that needs its own API with its own permission. Seeing every key means seeing every password. Before

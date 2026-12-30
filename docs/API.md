@@ -36,7 +36,8 @@ up for it, or it becomes version 2. The tests in `crates/host/tests` say what ve
 | --- | --- | --- |
 | `layer-shell` | `zwlr_layer_shell_v1` | Zohara's own desktop, Plasma, Sway and others |
 | `virtual-keyboard` | `zwp_virtual_keyboard_v1` | Sway and others, and Zohara's own desktop, which gives it only to a program that it started itself. So on that desktop the host asks to be started: `extensions start` on the compositor's control socket |
-| `kde-fake-input` | `org_kde_kwin_fake_input` | Plasma |
+| `virtual-pointer` | `zwlr_virtual_pointer_v1` | The same as `virtual-keyboard` |
+| `kde-fake-input` | `org_kde_kwin_fake_input` | Plasma, for keys and the mouse |
 
 ## Lines
 
@@ -133,3 +134,20 @@ good for four different keys, pressed as often as you like: a stick needs four, 
 Refused always: the Super key, and what Ctrl+Alt does with the function keys, Delete and Backspace.
 
 Keys still held are released when the extension ends, crashes, is switched off, or loses the permission.
+
+## `pointer/1`: the mouse
+
+Permission: `pointer`. Moves the pointer, clicks and scrolls. New in version 0.3 of the package `zohara-extensions`.
+
+- **`move`** `{"x": 3.5, "y": -2}`: this far to the right and down, in the desktop's units, at most 1000 each way. A game that holds the pointer still gets it too.
+- **`press`** and **`release`** `{"button": "left"}`: `left`, `right`, `middle`, `back` or `forward`
+- **`scroll`** `{"y": 1}`: steps of the wheel, to the right (`x`) and down (`y`), at most 10
+- **`release-all`**
+
+As with keys, **all of it works only while a finger is on one of the extension's own controls**, or a quarter of a second after; otherwise the answer is `not-now`. Buttons
+still held are released when the extension ends, crashes, is switched off, or loses the permission.
+
+- When the person uses a real mouse on a control instead of a finger, nothing happens: the pointer is then on the control, and moving it would move that "finger".
+- A click while the pointer is over one of the controls reaches that control and not the program below, and is ignored.
+- Plasma and Sway look for what is under the pointer only when no finger is on the screen. A click made while a finger is still down goes to the window that the pointer was
+  over when the finger came down. Zohara's own desktop has no such limit.

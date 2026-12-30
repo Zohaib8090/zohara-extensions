@@ -3,12 +3,13 @@
 ## What was tried
 
 The tests put a finger on the touch controls, and a window gets the key: on a stand-in for the desktop, and with the installed packages on Sway and on KWin
-(Plasma's own compositor), each without a real screen. On Zohara's own compositor, in a window, the same is done with a mouse press
+(Plasma's own compositor), each without a real screen. On Zohara's own compositor, in a window, the same is done with a mouse press and with fingers.
+On KWin and on Zohara's a trackpad also moves the pointer to a window, clicks there and scrolls
 (`.github/workflows/zohara-desktop.yml`). Not tried yet: a real touch screen, a whole Plasma or Zohara session, a game.
 
 ## Next
 
-1. **Keys on Zohara's own desktop** need the branch `extension-keys` of `zohara-desktop`. An older one shows the controls, and says at the top that keys are off.
+1. **Keys on Zohara's own desktop** and the mouse there need the branch `mouse-and-trackpad` of `zohara-desktop`. An older one shows the controls, and says at the top that keys are off.
 2. **The packages in Zohara's software source**, so that the switch in Settings can install the first one and the Store has something to show.
 3. **A real touch screen**, and real games.
 

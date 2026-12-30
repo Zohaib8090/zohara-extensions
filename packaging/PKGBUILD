@@ -2,7 +2,7 @@
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
 pkgname=(zohara-extensions zohara-extension-touch-controls)
-pkgver=${_PKGVER:-0.2.0}
+pkgver=${_PKGVER:-0.3.0}
 pkgrel=1
 arch=(x86_64)
 url="https://github.com/Zohaib8090/zohara-extensions"
@@ -27,9 +27,9 @@ package_zohara-extensions() {
 }
 
 package_zohara-extension-touch-controls() {
-  pkgdesc="Buttons, sticks and wheels on the touch screen that press the keys you choose"
-  # the shapes and icons it draws came with this version
-  depends=("zohara-extensions>=0.2.0" gcc-libs)
+  pkgdesc="Buttons, sticks and wheels on the touch screen for the keys and clicks you choose, and trackpads"
+  # the mouse came with this version
+  depends=("zohara-extensions>=0.3.0" gcc-libs)
   cd "$startdir/.."
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.touch-controls"
   install -Dm755 target/release/touch-controls -t "$to/"

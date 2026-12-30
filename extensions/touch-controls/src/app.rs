@@ -452,7 +452,8 @@ impl App {
             let mut c = picture(&id, &piece, (size.0.max(24.0), size.1.max(24.0))).opacity(self.layout.opacity);
             let name = i.checked_sub(1).and_then(|i| names.get(i));
             if let Some(name) = name {
-                c.icon = mouse::icon(name);
+                c.icon = None;
+                c = c.label(if *name == mouse::LEFT { "Left" } else { "Right" });
             }
             let is_down = |f: &Finger| matches!((f, name), (Finger::Holds { item, keys, .. }, Some(name)) if *item == n && keys.iter().any(|k| k == name));
             c.look(if marked {
