@@ -265,6 +265,9 @@ fn a_real_desktop_passes_the_keys_on() {
     }
 
     let at = |x: f64, y: f64| (x * f64::from(state.size.0), y * f64::from(state.size.1));
+    // a desktop that had no pointer until now takes a moment to notice this one
+    flush();
+    std::thread::sleep(Duration::from_millis(500));
     let (space, shift, size) = (at(0.93, 0.80), at(0.05, 0.50), state.size);
     // a desktop without a keyboard has one only once the first key is there, and that key is then missed
     hand.down(space, size);

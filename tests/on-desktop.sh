@@ -43,7 +43,7 @@ if [ "$which" = zohara ]; then
   mkdir -p "$XDG_CONFIG_HOME/zohara"
   echo '{"format":1,"enabled":true,"extensions":{"os.zohara.touch-controls":{"on":true,"allow":["overlay","keys"]}}}' > "$XDG_CONFIG_HOME/zohara/extensions.json"
   export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara.png"
-  LIBGL_ALWAYS_SOFTWARE=1 WAYLAND_DISPLAY=$socket "$ZOHARA_SESSION" --nested > pictures/zohara.log 2>&1 &
+  WAYLAND_DEBUG=1 LIBGL_ALWAYS_SOFTWARE=1 WAYLAND_DISPLAY=$socket "$ZOHARA_SESSION" --nested > pictures/zohara.log 2>&1 &
   desktop="$desktop $!"
   socket=
   for _ in $(seq 100); do
@@ -54,4 +54,4 @@ if [ "$which" = zohara ]; then
   [ -n "$socket" ] || { echo "the compositor did not start"; cat pictures/zohara.log; exit 1; }
   sleep 2
 fi
-WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture || { tail -40 "pictures/$which.log"; exit 1; }
+WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' "pictures/$which.log" | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220; exit 1; }

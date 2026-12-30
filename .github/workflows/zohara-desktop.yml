@@ -51,5 +51,5 @@ jobs:
       - name: What it looked like
         if: ${{ !cancelled() }}
         run: |
-          cat pictures/zohara.log || true
+          grep 'zohara-' pictures/zohara.log | grep -v '@' || true
           [ ! -f pictures/zohara.png ] || echo "PICTURE zohara $(magick pictures/zohara.png -quality 70 jpg:- | base64 -w0)"
