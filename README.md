@@ -47,7 +47,4 @@ real sandbox and the real touch controls, and put a finger on them.
 
 ## License
 
-Copyright (c) 2026 Zohaib Baig. Released under the [MIT No-AI License](LICENSE): the MIT terms plus one restriction.
-You may use, copy, change and share this project, but you may not train AI models on it or feed its code to AI tools.
-Because of that restriction it is not the standard MIT License and not open source by the usual definition.
-The libraries it uses keep their own licenses.
+Copyright (c) 2026 Zohaib Baig. Released under the [MIT License](LICENSE).
