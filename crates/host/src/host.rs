@@ -414,6 +414,7 @@ impl Host {
             let sent = self.processes.get_mut(&id).map(|p| p.runner.send());
             self.unless_fault(&id, sent);
         }
+        self.screen.draw_late();
         let now = Instant::now();
         self.ending.retain_mut(|e| !e.is_over(now));
         TimeoutAction::ToDuration(OFTEN)
