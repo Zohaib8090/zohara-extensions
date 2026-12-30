@@ -240,6 +240,8 @@ fn a_real_desktop_passes_the_keys_on() {
     state.buffer = Some((surface.clone(), buffer));
     surface.commit();
     wait(&mut queue, &mut state, "the window", |s| s.drawn && s.size.0 > 0);
+    // its picture has to be on its way before anything else happens, or it opens in the middle of the first press
+    queue.roundtrip(&mut state).unwrap();
 
     let program = std::env::var("ZOHARA_EXTENSIONS").unwrap_or(env!("CARGO_BIN_EXE_zohara-extensions").into());
     let mut command = Command::new(program);
