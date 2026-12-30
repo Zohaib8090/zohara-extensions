@@ -32,11 +32,14 @@ case $which in
     mkdir -p ~/.local/share/applications "$XDG_RUNTIME_DIR/kwin"
     printf '[Desktop Entry]\nType=Application\nName=Test\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_fake_input\n' "$test" > ~/.local/share/applications/zohara-live-test.desktop
     export XDG_CURRENT_DESKTOP=KDE QT_QPA_PLATFORM=offscreen
+    # Smithay measures the height of a touch in a window by its width, so that the window for Zohara's desktop has to be a square one
+    size="--width 1280 --height 720"
+    [ "$which" = kwin ] || size="--width 1000 --height 1000"
     # another desktop in it fills the screen
     [ "$which" = kwin ] || printf '[General]\ncount=1\nrules=1\n[1]\nDescription=all\nfullscreen=true\nfullscreenrule=2\n' > "$XDG_RUNTIME_DIR/kwin/kwinrulesrc"
     env -u XDG_DATA_HOME kbuildsycoca6 2>/dev/null || env -u XDG_DATA_HOME kbuildsycoca5 2>/dev/null || true
     eval "$(dbus-launch --sh-syntax)"
-    env -u XDG_DATA_HOME XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/kwin kwin_wayland --virtual --width 1280 --height 720 --no-lockscreen --socket wayland-0 > "pictures/$which-kwin.log" 2>&1 &
+    env -u XDG_DATA_HOME XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/kwin kwin_wayland --virtual $size --no-lockscreen --socket wayland-0 > "pictures/$which-kwin.log" 2>&1 &
     ;;
 esac
 desktop=$!

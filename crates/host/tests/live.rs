@@ -247,10 +247,11 @@ fn the_mouse(glass: &Glass<'_>, queue: &mut EventQueue<State>, state: &mut State
     (0..5).for_each(|_| glass.slide(1, (pad.0 + 60.0, pad.1), (-150.0, 0.0)));
     queue.roundtrip(state).unwrap();
     state.motions = 0;
-    for _ in 0..30 {
+    for n in 0..30 {
         glass.slide(1, pad, (30.0, 0.0));
         queue.roundtrip(state).unwrap();
         if state.is_over && state.motions > 5 {
+            eprintln!("over the window after {n} slides");
             break;
         }
     }
