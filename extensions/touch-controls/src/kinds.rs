@@ -165,10 +165,12 @@ impl Kind {
 
 /// Which of the keys a finger here presses, by their number. `x` and `y` are from the middle, and `half` is half the width and height.
 pub fn pressed(kind: Kind, (x, y): (f64, f64), half: (f64, f64)) -> Vec<usize> {
-    /// How far from the middle of a stick it begins to count, as a part of its size.
-    const REST: f64 = 0.12;
+    /// How far from the middle of a stick it begins to count, as a part of the way to its edge.
+    const REST: f64 = 0.24;
+    // from -1 to 1 each way, so that it is the same on one that was pulled wide
+    let (x, y) = (x / half.0, y / half.1);
     let far = x.hypot(y);
-    let rests = far < half.0 * 2.0 * REST;
+    let rests = far < REST;
     let nearest = || {
         if x.abs() > y.abs() {
             if x < 0.0 { 1 } else { 3 }
@@ -179,7 +181,7 @@ pub fn pressed(kind: Kind, (x, y): (f64, f64), half: (f64, f64)) -> Vec<usize> {
         }
     };
     // the two ends of something long, with a rest between them
-    let ends = |v: f64, half: f64, rest: f64| match v / half {
+    let ends = |v: f64, rest: f64| match v {
         v if v < -rest => vec![0],
         v if v > rest => vec![1],
         _ => vec![],
@@ -191,10 +193,10 @@ pub fn pressed(kind: Kind, (x, y): (f64, f64), half: (f64, f64)) -> Vec<usize> {
             [y < -far, x < -far, y > far, x > far].iter().enumerate().filter(|(_, hit)| **hit).map(|(n, _)| n).collect()
         }
         Kind::FourWays | Kind::FourButtons if !rests => vec![nearest()],
-        Kind::KeyRow => vec![(((x / half.0 + 1.0) / 2.0 * 4.0).floor().clamp(0.0, 3.0)) as usize],
-        Kind::Wheel | Kind::Side => ends(x, half.0, 0.25),
-        Kind::Throttle => ends(y, half.1, 0.33),
-        Kind::Rocker => ends(y, half.1, 0.0),
+        Kind::KeyRow => vec![(((x + 1.0) / 2.0 * 4.0).floor().clamp(0.0, 3.0)) as usize],
+        Kind::Wheel | Kind::Side => ends(x, 0.25),
+        Kind::Throttle => ends(y, 0.33),
+        Kind::Rocker => ends(y, 0.0),
         _ => vec![],
     }
 }
@@ -228,5 +230,6 @@ mod tests {
         assert_eq!(at(Kind::Rocker, 0.0, 1.0), [1]);
         assert_eq!(at(Kind::Throttle, 0.0, 10.0), [0; 0]);
         assert_eq!(at(Kind::Round, 30.0, 0.0), [0; 0]);
+        assert_eq!(pressed(Kind::Stick, (60.0, -30.0), (100.0, 50.0)), [0, 3], "one twice as wide as high");
     }
 }

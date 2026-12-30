@@ -7,8 +7,12 @@ use zohara_extension::{Color, Icon, Style};
 
 use crate::kinds::{Kind, Way};
 
-pub const SMALL: f64 = 56.0;
-pub const LARGE: f64 = 150.0;
+pub const SMALL: f64 = 40.0;
+pub const LARGE: f64 = 240.0;
+/// How much a control may be pulled out of the form of its kind, each way.
+pub const STRETCH: std::ops::RangeInclusive<f64> = 0.5..=2.0;
+/// How much larger or smaller all of the controls together may be.
+pub const ALL: std::ops::RangeInclusive<f64> = 0.5..=2.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
@@ -16,6 +20,11 @@ pub struct Item {
     pub x: f64,
     pub y: f64,
     pub size: f64,
+    /// Wider and taller than its kind is, as a part of that.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub wide: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub tall: f64,
     #[serde(default)]
     pub kind: Kind,
     /// Those a button presses together, or one for each place of its kind.
@@ -31,17 +40,37 @@ pub struct Item {
     pub color: Option<Color>,
 }
 
+fn one() -> f64 {
+    1.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
 impl Item {
     pub fn new(kind: Kind) -> Self {
         let (keys, size) = (kind.keys(), kind.size());
-        Self { x: 0.5, y: 0.5, size, kind, keys, way: Way::Hold, icon: None, style: Style::default(), color: None }
+        Self {
+            x: 0.5,
+            y: 0.5,
+            size,
+            wide: 1.0,
+            tall: 1.0,
+            kind,
+            keys,
+            way: Way::Hold,
+            icon: None,
+            style: Style::default(),
+            color: None,
+        }
     }
 
     /// Makes it another kind. Keys that still make sense stay.
     pub fn become_a(&mut self, kind: Kind) {
         if self.kind.places().len() != kind.places().len() {
             self.keys = kind.keys();
-            self.size = kind.size();
+            (self.size, self.wide, self.tall) = (kind.size(), 1.0, 1.0);
         }
         self.kind = kind;
     }
@@ -50,10 +79,10 @@ impl Item {
         if self.kind == Kind::Switch { Way::Stays } else { self.way }
     }
 
-    /// Width and height.
+    /// Width and height, before what is for all controls.
     pub fn form(&self) -> (f64, f64) {
         let (w, h) = self.kind.form();
-        (w * self.size, h * self.size)
+        (w * self.size * self.wide, h * self.size * self.tall)
     }
 
     fn makes_sense(&self) -> bool {
@@ -71,6 +100,9 @@ pub struct Layout {
     pub items: Vec<Item>,
     /// How strongly the controls cover what is behind them.
     pub opacity: f64,
+    /// How large all of them are, as a part of their own size.
+    #[serde(default = "one")]
+    pub all: f64,
 }
 
 impl Default for Layout {
@@ -84,9 +116,9 @@ impl Default for Layout {
             key(0.86, 0.68, 68.0, "E"),
             key(0.94, 0.60, 68.0, "R"),
             key(0.05, 0.50, 64.0, "Shift"),
-            key(0.05, 0.12, SMALL, "Escape"),
+            key(0.05, 0.12, 56.0, "Escape"),
         ];
-        Self { items, opacity: 0.45 }
+        Self { items, opacity: 0.45, all: 1.0 }
     }
 }
 
@@ -117,9 +149,12 @@ impl Layout {
         self.items.truncate(MOST);
         for i in &mut self.items {
             (i.x, i.y, i.size) = (i.x.clamp(0.0, 1.0), i.y.clamp(0.0, 1.0), i.size.clamp(SMALL, LARGE));
+            (i.wide, i.tall) =
+                (i.wide.clamp(*STRETCH.start(), *STRETCH.end()), i.tall.clamp(*STRETCH.start(), *STRETCH.end()));
             i.icon = i.icon.take().filter(|name| Icon::named(name).is_some());
         }
         self.opacity = self.opacity.clamp(0.2, 1.0);
+        self.all = self.all.clamp(*ALL.start(), *ALL.end());
         self
     }
 }
@@ -138,6 +173,7 @@ mod tests {
         layout.items[1].keys = vec!["Ctrl".into(), "C".into()];
         layout.items[2].become_a(Kind::Wheel);
         (layout.items[3].icon, layout.items[3].color) = (Some("sword".into()), Some(Color::Red));
+        (layout.items[3].wide, layout.all) = (1.5, 0.75);
         layout.write(&file);
         assert_eq!(Layout::read(&file), layout);
         std::fs::write(&file, "{\"items\":[").unwrap();

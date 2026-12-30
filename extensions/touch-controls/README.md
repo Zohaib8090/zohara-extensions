@@ -9,7 +9,10 @@ Buttons, sticks and wheels on a touch screen that press the keys you choose, for
   - **Icon**: one of over 300 pictures in place of the name of the key.
   - **Look**: four styles and ten colours, and what a button does: hold its key, keep it down until the next touch, repeat it quickly, or press it once.
     **Clearer** and **Stronger** are for all controls together.
-  - **-**, **+** and **Remove**.
+  - The three round handles beside it: pull one for its width, one for its height, and the one at the corner for both.
+  - **Size**: the same in steps, with the numbers. **Reset** gives the usual size, **Same kind** gives this size to every control of the kind, and
+    **All smaller** and **All larger** change all controls together. They stop where the controls would cover too much of the screen.
+  - **Copy** and **Remove**.
 - **The button with three lines** hides everything but itself, and brings it back. Nothing stays pressed.
 
 | Kinds | |

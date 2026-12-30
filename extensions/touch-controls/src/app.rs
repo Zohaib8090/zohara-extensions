@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use zohara_extension::{Color, Control, Icon, Look, Part, Style, Touch, icons};
 
 use crate::kinds::{Kind, Way, pressed};
-use crate::layout::{Item, LARGE, Layout, MOST, SMALL};
+use crate::layout::{ALL, Item, LARGE, Layout, MOST, SMALL, STRETCH};
 
 /// A finger that moves less than this has tapped.
 const TAP: f64 = 10.0;
@@ -14,7 +14,7 @@ const SWIPE: f64 = 36.0;
 /// How many ticks a key is down that is only pressed for a moment.
 const MOMENT: u32 = 2;
 /// The part of the screen that a person's controls may cover. Zohara allows a little more, and the buttons at the top need some.
-const COVER: f64 = 0.33;
+const COVER: f64 = 0.29;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Do {
@@ -33,6 +33,8 @@ enum Page {
     Play,
     /// Controls can be moved; the one that was tapped last can be changed.
     Edit(Option<usize>),
+    /// The same, with everything about how large it is.
+    Size(usize),
     /// Which kind it is to be, or a new one.
     Kinds(Option<usize>),
     /// Which key it presses: for which of its places, and whether these are the rarer keys.
@@ -62,9 +64,31 @@ enum Finger {
         from: (f64, f64),
         moved: bool,
     },
+    /// Pulls at an edge of a control: which one, how it was before, and where the finger went down.
+    Pulls {
+        item: usize,
+        edge: Edge,
+        before: Item,
+        from: (f64, f64),
+    },
     /// Something that happens when it lifts.
     Taps(String),
 }
+
+/// What a handle beside a control changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    Width,
+    Height,
+    /// Both, and the form stays.
+    Both,
+}
+
+const HANDLES: [(Edge, &str, &str); 3] = [
+    (Edge::Width, "pull width", "arrows-horizontal"),
+    (Edge::Height, "pull height", "arrows-vertical"),
+    (Edge::Both, "pull both", "arrows-maximize"),
+];
 
 pub struct App {
     pub layout: Layout,
@@ -237,13 +261,43 @@ impl App {
 
     /// How large the controls are, as a part of their size: all of it, but on a screen that has no room for them.
     fn scale(&self) -> f64 {
-        let covered: f64 = self.layout.items.iter().map(Item::form).map(|(w, h)| w * h).sum();
+        let all = self.layout.all;
+        let covered: f64 = self.layout.items.iter().map(Item::form).map(|(w, h)| w * h * all * all).sum();
         (self.screen.0 * self.screen.1 * COVER / covered.max(1.0)).sqrt().min(1.0)
     }
 
     fn form(&self, item: &Item) -> (f64, f64) {
-        let ((w, h), scale) = (item.form(), self.scale());
-        ((w * scale).max(24.0), (h * scale).max(24.0))
+        // not smaller than half a finger, and not larger than Zohara lets a control be
+        const SIZE: (f64, f64) = (28.0, 400.0);
+        let ((w, h), scale) = (item.form(), self.scale() * self.layout.all);
+        ((w * scale).clamp(SIZE.0, SIZE.1), (h * scale).clamp(SIZE.0, SIZE.1))
+    }
+
+    /// To which side of a control its handles are: the one with more room.
+    fn sides(item: &Item) -> (f64, f64) {
+        (if item.x > 0.5 { -1.0 } else { 1.0 }, if item.y > 0.5 { -1.0 } else { 1.0 })
+    }
+
+    /// What can be pulled to make this control larger or smaller.
+    fn handles(&self, item: &Item) -> Vec<Control> {
+        const SIZE: f64 = 34.0;
+        let ((w, h), (sx, sy)) = (self.form(item), Self::sides(item));
+        // where the control really is: Zohara keeps all of it on the screen
+        let middle =
+            |at: f64, long: f64, screen: f64| (at * screen).clamp(long / 2.0, (screen - long / 2.0).max(long / 2.0));
+        let (x, y) = (middle(item.x, w, self.screen.0), middle(item.y, h, self.screen.1));
+        let (beside, under) = (x + sx * (w / 2.0 + SIZE / 2.0 + 4.0), y + sy * (h / 2.0 + SIZE / 2.0 + 4.0));
+        let one = |(edge, id, icon): &(Edge, &str, &str)| {
+            let (x, y) = match edge {
+                Edge::Width => (beside, y),
+                Edge::Height => (x, under),
+                Edge::Both => (beside, under),
+            };
+            let (x, y) = ((x / self.screen.0).clamp(0.0, 1.0), (y / self.screen.1).clamp(0.0, 1.0));
+            let c = Control::circle(id, x, y, SIZE).look(Look::Marked).opacity(0.9);
+            Icon::named(icon).map_or(c.clone(), |i| c.icon(i))
+        };
+        HANDLES.iter().map(one).collect()
     }
 
     /// Every control on the screen now.
@@ -262,6 +316,7 @@ impl App {
                 all
             }
             Page::Edit(chosen) => self.edit(chosen),
+            Page::Size(n) => self.sizes(n),
             Page::Kinds(which) => self.kinds(which),
             Page::Keys(n, place, rarer) => self.keys(n, place, rarer),
             Page::Icons(n, group) => self.icons(n, group),
@@ -309,13 +364,47 @@ impl App {
         if item.kind.has_icon() {
             more.push(("icon", "Icon", 70.0, Look::Marked));
         }
-        more.extend([
-            ("look", "Look", 70.0, Look::Marked),
-            ("smaller", "-", 44.0, Look::Marked),
-            ("larger", "+", 44.0, Look::Marked),
-            ("remove", "Remove", 88.0, Look::Warning),
-        ]);
+        more.extend([("look", "Look", 70.0, Look::Marked), ("size", "Size", 70.0, Look::Marked)]);
+        if room {
+            more.push(("copy", "Copy", 70.0, Look::Marked));
+        }
+        more.extend([("remove", "Remove", 88.0, Look::Warning)]);
         all.extend(bar(self.screen, 73.0, &more));
+        all.extend(self.handles(item));
+        all
+    }
+
+    fn sizes(&self, n: usize) -> Vec<Control> {
+        let Some(item) = self.layout.items.get(n) else { return Vec::new() };
+        let mut all = self.items(Some(n));
+        let plain = Look::Plain;
+        all.extend(bar(
+            self.screen,
+            27.0,
+            &[
+                ("back", "Back", 90.0, Look::Pressed),
+                ("all-smaller", "All smaller", 108.0, plain),
+                ("all-larger", "All larger", 104.0, plain),
+                ("same", "Same kind", 100.0, plain),
+            ],
+        ));
+        let (w, h) = self.form(item);
+        let now = format!("{w:.0} x {h:.0}");
+        all.extend(bar(
+            self.screen,
+            73.0,
+            &[
+                ("narrower", "Width -", 84.0, Look::Marked),
+                ("wider", "Width +", 84.0, Look::Marked),
+                ("lower", "Height -", 84.0, Look::Marked),
+                ("higher", "Height +", 84.0, Look::Marked),
+                ("smaller", "-", 44.0, Look::Marked),
+                ("larger", "+", 44.0, Look::Marked),
+                ("reset", "Reset", 72.0, Look::Marked),
+                ("now", &now, 100.0, plain),
+            ],
+        ));
+        all.extend(self.handles(item));
         all
     }
 
@@ -461,6 +550,14 @@ impl App {
     pub fn down(&mut self, t: &Touch) -> Vec<Do> {
         let item =
             t.control.strip_prefix("item-").and_then(|n| n.parse().ok()).filter(|n| *n < self.layout.items.len());
+        let pulled = HANDLES.iter().find(|(_, id, _)| *id == t.control);
+        if let (Some((edge, ..)), Page::Edit(Some(n)) | Page::Size(n)) = (pulled, &self.page)
+            && let Some(before) = self.layout.items.get(*n)
+        {
+            let pulls = Finger::Pulls { item: *n, edge: *edge, before: before.clone(), from: (t.x, t.y) };
+            self.fingers.insert(t.touch, pulls);
+            return Vec::new();
+        }
         let Some(item) = item else {
             self.fingers.insert(t.touch, Finger::Taps(t.control.clone()));
             return Vec::new();
@@ -475,6 +572,12 @@ impl App {
                 let at = &self.layout.items[item];
                 self.fingers.insert(t.touch, Finger::Drags { item, from: (at.x, at.y), moved: false });
                 self.page = Page::Edit(Some(item));
+                vec![Do::Draw]
+            }
+            Page::Size(_) => {
+                let at = &self.layout.items[item];
+                self.fingers.insert(t.touch, Finger::Drags { item, from: (at.x, at.y), moved: false });
+                self.page = Page::Size(item);
                 vec![Do::Draw]
             }
             _ => Vec::new(),
@@ -585,13 +688,14 @@ impl App {
                     return Vec::new();
                 }
                 self.fingers.insert(t.touch, Finger::Drags { item, from, moved: true });
-                let Some((w, h)) = self.layout.items.get(item).map(|i| self.form(i)) else { return Vec::new() };
-                let i = &mut self.layout.items[item];
-                // the whole of it stays on the screen
-                let edge = ((w / 2.0 / screen.0).min(0.5), (h / 2.0 / screen.1).min(0.5));
-                i.x = (from.0 + t.x / screen.0).clamp(edge.0, 1.0 - edge.0);
-                i.y = (from.1 + t.y / screen.1).clamp(edge.1, 1.0 - edge.1);
+                if let Some(i) = self.layout.items.get_mut(item) {
+                    (i.x, i.y) = (from.0 + t.x / screen.0, from.1 + t.y / screen.1);
+                }
+                self.keep_on_screen(item);
                 vec![Do::Draw]
+            }
+            Some(Finger::Pulls { item, edge, before, from }) => {
+                self.pull(item, edge, before, (t.x - from.0, t.y - from.1))
             }
             Some(Finger::Holds { item, .. }) => {
                 let before = self.knobs.get(&item).copied();
@@ -623,6 +727,55 @@ impl App {
         }
     }
 
+    /// The whole of a control stays on the screen.
+    fn keep_on_screen(&mut self, n: usize) {
+        let Some((w, h)) = self.layout.items.get(n).map(|i| self.form(i)) else { return };
+        let edge = ((w / 2.0 / self.screen.0).min(0.5), (h / 2.0 / self.screen.1).min(0.5));
+        let i = &mut self.layout.items[n];
+        (i.x, i.y) = (i.x.clamp(edge.0, 1.0 - edge.0), i.y.clamp(edge.1, 1.0 - edge.1));
+    }
+
+    /// Makes a control as large as the finger at its handle wants it. It grows to both sides, so its edge is where the finger is.
+    fn pull(&mut self, n: usize, edge: Edge, before: Item, (x, y): (f64, f64)) -> Vec<Do> {
+        let ((w, h), (sx, sy)) = (self.form(&before), Self::sides(&before));
+        let (wide, high) = ((w + 2.0 * sx * x).max(1.0) / w, (h + 2.0 * sy * y).max(1.0) / h);
+        let mut new = before.clone();
+        match edge {
+            Edge::Width => new.wide = (before.wide * wide).clamp(*STRETCH.start(), *STRETCH.end()),
+            Edge::Height => new.tall = (before.tall * high).clamp(*STRETCH.start(), *STRETCH.end()),
+            Edge::Both => new.size = (before.size * (wide * w + high * h) / (w + h)).clamp(SMALL, LARGE),
+        }
+        self.resize(|layout| {
+            if let Some(i) = layout.items.get_mut(n) {
+                *i = new;
+            }
+        })
+    }
+
+    /// Changes sizes, unless the controls would then take more of the screen than they may.
+    fn resize(&mut self, how: impl FnOnce(&mut Layout)) -> Vec<Do> {
+        let (before, room) = (self.layout.clone(), self.scale());
+        how(&mut self.layout);
+        if self.scale() < room.min(0.999) {
+            self.layout = before;
+        }
+        for n in 0..self.layout.items.len() {
+            self.keep_on_screen(n);
+        }
+        vec![Do::Draw]
+    }
+
+    /// The same for one control, for good.
+    fn resize_one(&mut self, n: usize, how: impl FnOnce(&mut Item)) -> Vec<Do> {
+        let mut what = self.resize(|layout| {
+            if let Some(i) = layout.items.get_mut(n) {
+                how(i);
+            }
+        });
+        what.push(Do::Keep);
+        what
+    }
+
     pub fn up(&mut self, touch: u32) -> Vec<Do> {
         match self.fingers.remove(&touch) {
             Some(Finger::Holds { item, .. }) => {
@@ -635,7 +788,7 @@ impl App {
                 what
             }
             Some(Finger::Swipes { .. }) => vec![Do::Draw],
-            Some(Finger::Drags { moved: true, .. }) => vec![Do::Keep],
+            Some(Finger::Drags { moved: true, .. } | Finger::Pulls { .. }) => vec![Do::Keep],
             Some(Finger::Taps(what)) => self.tapped(&what),
             _ => Vec::new(),
         }
@@ -677,8 +830,44 @@ impl App {
             ("key", Page::Edit(Some(n))) => self.go(Page::Keys(n, 0, false)),
             ("icon", Page::Edit(Some(n))) => self.go(Page::Icons(n, 0)),
             ("look", Page::Edit(Some(n))) => self.go(Page::Looks(n)),
-            ("smaller", Page::Edit(Some(n))) => self.change(n, |i| i.size = (i.size - 12.0).max(SMALL)),
-            ("larger", Page::Edit(Some(n))) => self.change(n, |i| i.size = (i.size + 12.0).min(LARGE)),
+            ("size", Page::Edit(Some(n))) => self.go(Page::Size(n)),
+            ("back", Page::Size(n)) => self.go(Page::Edit(Some(n))),
+            ("smaller", Page::Size(n)) => self.resize_one(n, |i| i.size = (i.size - 8.0).max(SMALL)),
+            ("larger", Page::Size(n)) => self.resize_one(n, |i| i.size = (i.size + 8.0).min(LARGE)),
+            ("narrower", Page::Size(n)) => self.resize_one(n, |i| i.wide = (i.wide - 0.1).max(*STRETCH.start())),
+            ("wider", Page::Size(n)) => self.resize_one(n, |i| i.wide = (i.wide + 0.1).min(*STRETCH.end())),
+            ("lower", Page::Size(n)) => self.resize_one(n, |i| i.tall = (i.tall - 0.1).max(*STRETCH.start())),
+            ("higher", Page::Size(n)) => self.resize_one(n, |i| i.tall = (i.tall + 0.1).min(*STRETCH.end())),
+            ("reset", Page::Size(n)) => self.resize_one(n, |i| (i.size, i.wide, i.tall) = (i.kind.size(), 1.0, 1.0)),
+            ("all-smaller" | "all-larger", Page::Size(_)) => {
+                let by = if word == "all-larger" { 0.1 } else { -0.1 };
+                let mut what =
+                    self.resize(|l| l.all = (((l.all + by) * 10.0).round() / 10.0).clamp(*ALL.start(), *ALL.end()));
+                what.push(Do::Keep);
+                what
+            }
+            ("same", Page::Size(n)) => {
+                let Some(one) = self.layout.items.get(n).cloned() else { return Vec::new() };
+                let mut what = self.resize(|l| {
+                    for i in l.items.iter_mut().filter(|i| i.kind == one.kind) {
+                        (i.size, i.wide, i.tall) = (one.size, one.wide, one.tall);
+                    }
+                });
+                what.push(Do::Keep);
+                what
+            }
+            ("copy", Page::Edit(Some(n))) if self.layout.items.len() < MOST => {
+                let Some(mut new) = self.layout.items.get(n).cloned() else { return Vec::new() };
+                // beside the first, towards the middle
+                let (sx, _) = Self::sides(&new);
+                new.x += sx * (self.form(&new).0 + 12.0) / self.screen.0;
+                self.layout.items.push(new);
+                let last = self.layout.items.len() - 1;
+                self.keep_on_screen(last);
+                let mut what = self.go(Page::Edit(Some(last)));
+                what.push(Do::Keep);
+                what
+            }
             ("remove", Page::Edit(Some(n))) if n < self.layout.items.len() => {
                 self.layout.items.remove(n);
                 let mut what = self.go(Page::Edit(None));
@@ -1033,11 +1222,84 @@ mod tests {
         tap(&mut app, "add");
         tap(&mut app, "kind Round");
         assert_eq!(app.layout.items.len(), before + 1);
-        tap(&mut app, "larger");
-        assert_eq!(app.layout.items[before].size, 84.0);
         tap(&mut app, "remove");
         assert_eq!(app.layout.items.len(), before);
         assert!(!app.controls().iter().any(|c| c.id == "remove"), "nothing is chosen any more");
+    }
+
+    #[test]
+    fn pulling_at_the_handles() {
+        let mut app = app();
+        app.screen(1000.0, 500.0);
+        // a round one on the left half, high up: its handles are to the right and below
+        app.layout.items = vec![Item { x: 0.3, y: 0.4, size: 100.0, ..Item::new(Kind::Round) }];
+        app.go(Page::Edit(Some(0)));
+        let right = control(&app, "pull width").place((1000.0, 500.0));
+        assert!(right.0 >= 350.0 && right.0 < 360.0, "{right:?}");
+        app.down(&at("pull width", 0, 5.0, 0.0));
+        app.moved(&at("pull width", 0, 25.0, 40.0));
+        assert_eq!(
+            (control(&app, "item-0").w, control(&app, "item-0").h),
+            (140.0, 100.0),
+            "the edge follows the finger"
+        );
+        assert_eq!(app.up(0), [Do::Keep]);
+        app.down(&at("pull height", 0, 0.0, 0.0));
+        app.moved(&at("pull height", 0, 0.0, -10.0));
+        app.up(0);
+        assert_eq!((control(&app, "item-0").w.round(), control(&app, "item-0").h.round()), (140.0, 80.0));
+        app.down(&at("pull both", 0, 0.0, 0.0));
+        app.moved(&at("pull both", 0, 70.0, 40.0));
+        app.up(0);
+        assert_eq!((control(&app, "item-0").w.round(), control(&app, "item-0").h.round()), (280.0, 160.0));
+        app.down(&at("pull both", 0, 0.0, 0.0));
+        app.moved(&at("pull both", 0, -900.0, -900.0));
+        app.up(0);
+        assert_eq!(app.layout.items[0].size, SMALL, "never so small that it is lost");
+        // on the other half the handles are on the other sides
+        app.layout.items[0] = Item { x: 0.9, y: 0.9, size: 80.0, ..Item::new(Kind::Round) };
+        app.down(&at("pull width", 0, 0.0, 0.0));
+        app.moved(&at("pull width", 0, -20.0, 0.0));
+        assert_eq!(control(&app, "item-0").w.round(), 120.0);
+    }
+
+    #[test]
+    fn the_page_about_sizes() {
+        let mut app = app();
+        tap(&mut app, "edit");
+        tap(&mut app, "item-3");
+        tap(&mut app, "size");
+        let form = |app: &App, n: usize| {
+            let c = control(app, &format!("item-{n}"));
+            (c.w.round(), c.h.round())
+        };
+        assert_eq!((form(&app, 3), control(&app, "now").label.as_str()), ((68.0, 68.0), "68 x 68"));
+        tap(&mut app, "wider");
+        tap(&mut app, "lower");
+        assert_eq!(form(&app, 3), (75.0, 61.0));
+        assert!(tap(&mut app, "same").contains(&Do::Keep));
+        assert_eq!((form(&app, 1), form(&app, 0)), ((75.0, 61.0), (150.0, 150.0)), "a stick is another kind");
+        tap(&mut app, "reset");
+        tap(&mut app, "larger");
+        assert_eq!(form(&app, 3), (80.0, 80.0));
+        tap(&mut app, "all-larger");
+        tap(&mut app, "all-larger");
+        assert_eq!((form(&app, 3), form(&app, 0)), ((96.0, 96.0), (180.0, 180.0)));
+        // as large as there is room for, and no further
+        for _ in 0..20 {
+            tap(&mut app, "all-larger");
+            check(&app);
+        }
+        assert_eq!(app.scale(), 1.0);
+        for _ in 0..30 {
+            tap(&mut app, "all-smaller");
+        }
+        assert_eq!(app.layout.all, 0.5);
+        tap(&mut app, "back");
+        tap(&mut app, "copy");
+        assert_eq!(app.layout.items.len(), 8);
+        assert_eq!(app.layout.items[7].keys, app.layout.items[3].keys);
+        assert!(app.layout.items[7].x < app.layout.items[3].x);
     }
 
     #[test]
@@ -1069,7 +1331,7 @@ mod tests {
         let json = serde_json::json!({ "controls": app.controls() });
         let scene: zohara_extension::Scene = serde_json::from_value(json).unwrap();
         assert_eq!(scene.check(Some((w, h))), Ok(()), "{w}x{h} {:?}", app.page);
-        if matches!(app.page, Page::Play | Page::Edit(_)) {
+        if matches!(app.page, Page::Play | Page::Edit(_) | Page::Size(_)) {
             return;
         }
         let places: Vec<_> = scene.controls.iter().map(|c| (c.id.clone(), c.place((w, h)))).collect();
@@ -1118,6 +1380,8 @@ mod tests {
             app.layout.items = vec![Item { size: LARGE, ..Item::new(Kind::KeyRow) }; MOST];
             check(&app);
             app.go(Page::Edit(Some(0)));
+            check(&app);
+            app.go(Page::Size(0));
             check(&app);
         }
     }
