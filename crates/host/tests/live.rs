@@ -388,10 +388,13 @@ fn stream_chat_over_a_window_that_fills_the_screen() {
     assert_eq!(press(&mut state, 1050.0, 40.0), 1, "also those on the chat");
     assert_eq!(press(&mut state, 1252.0, 28.0), 0, "but not those on the handle");
     picture("menu");
-    let read = |file: &str| std::fs::read_to_string(home.join(file)).unwrap_or_default();
-    let look = read("data/zohara/extensions/os.zohara.stream-chat/look.json");
-    let log = read("state/zohara/extensions/os.zohara.stream-chat.log");
-    assert_eq!(press(&mut state, 898.0, 109.0), 0, "Sign in; {look:?} {log:?}");
+    // a desktop that draws without a graphics card can take a while to show the menu; until then the window gets the click
+    let asked = Instant::now();
+    while press(&mut state, 898.0, 109.0) != 0 {
+        let look = std::fs::read_to_string(home.join("data/zohara/extensions/os.zohara.stream-chat/look.json"));
+        assert!(asked.elapsed() < Duration::from_secs(6), "there is no Sign in. The chat is at {look:?}");
+    }
+    println!("Sign in was there after {} ms", asked.elapsed().as_millis());
     let until = Instant::now() + Duration::from_secs(15);
     let mut with_code = false;
     while !internet.was_asked("irc PONG") {
