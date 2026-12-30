@@ -2,6 +2,7 @@
 //! see-through surface over the whole screen, which takes touches only where its controls are.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use ab_glyph::FontVec;
 use smithay_client_toolkit::{
@@ -38,6 +39,8 @@ use crate::hub::Finger;
 use crate::pointing::Pointing;
 use crate::typing::{Layout, Typing};
 
+/// How long a desktop has to ask for the next picture.
+const PATIENCE: Duration = Duration::from_millis(100);
 /// The mouse counts as one more finger.
 const MOUSE: u32 = 1000;
 
@@ -76,7 +79,7 @@ struct Overlay {
     scale: i32,
     controls: Vec<Control>,
     /// Drawn, and the desktop has not asked for the next picture yet.
-    waiting: bool,
+    waiting: Option<Instant>,
     changed: bool,
 }
 
@@ -205,13 +208,13 @@ impl Screen {
         let pool = SlotPool::new(4096, &self.shm)
             .inspect_err(|e| eprintln!("zohara-extensions: no memory to draw in: {e}"))
             .ok()?;
-        Some(Overlay { layer, pool, size: None, scale: 1, controls: Vec::new(), waiting: false, changed: false })
+        Some(Overlay { layer, pool, size: None, scale: 1, controls: Vec::new(), waiting: None, changed: false })
     }
 
     fn draw(&mut self, extension: &str) {
         let Some(o) = self.overlays.get_mut(extension) else { return };
         let Some((w, h)) = o.size else { return };
-        if o.waiting || !o.changed {
+        if !o.changed || o.waiting.is_some_and(|since| since.elapsed() < PATIENCE) {
             return;
         }
         o.changed = false;
@@ -239,8 +242,16 @@ impl Screen {
         surface.damage_buffer(0, 0, across as i32, down as i32);
         surface.frame(&self.qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
         if buffer.attach_to(surface).is_ok() {
-            o.waiting = true;
+            o.waiting = Some(Instant::now());
             o.layer.commit();
+        }
+    }
+
+    /// Draws what has waited for too long. A desktop may never ask for the next picture, as when it thinks that this one cannot be seen; but what can
+    /// be touched has to change all the same.
+    pub fn draw_late(&mut self) {
+        for extension in self.overlays.keys().cloned().collect::<Vec<_>>() {
+            self.draw(&extension);
         }
     }
 
@@ -345,7 +356,7 @@ impl CompositorHandler for Screen {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
         let Some(id) = self.whose(surface) else { return };
         if let Some(o) = self.overlays.get_mut(&id) {
-            o.waiting = false;
+            o.waiting = None;
         }
         self.draw(&id);
     }

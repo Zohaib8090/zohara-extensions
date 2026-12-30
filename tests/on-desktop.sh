@@ -36,8 +36,7 @@ case $which in
     # the test itself needs to touch the screen, which KWin allows a program with an entry like this one; ours has its own from the package
     mkdir -p ~/.local/share/applications "$XDG_RUNTIME_DIR/kwin"
     printf '[Desktop Entry]\nType=Application\nName=Test\nExec=%s\nX-KDE-Wayland-Interfaces=org_kde_kwin_fake_input\n' "$test" > ~/.local/share/applications/zohara-live-test.desktop
-    # without a graphics card KWin draws nothing unless it is told to do it by itself, and then no program hears when to draw again
-    export XDG_CURRENT_DESKTOP=KDE QT_QPA_PLATFORM=offscreen KWIN_COMPOSE=Q
+    export XDG_CURRENT_DESKTOP=KDE QT_QPA_PLATFORM=offscreen
     # Smithay measures the height of a touch in a window by its width, so that the window for Zohara's desktop has to be a square one
     size="--width 1280 --height 720"
     [ "$which" = kwin ] || size="--width 1000 --height 1000"
@@ -79,6 +78,5 @@ else
   sleep 2
 fi
 WAYLAND_DISPLAY=$socket "$test" "$only" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220
-  grep -ai 'compos\|opengl\|render\|painter\|drm' pictures/"$which"-kwin.log | head -20
   [ -z "${ZOHARA_HOST_LOG:-}" ] || grep -av 'wl_region\|global(\|keymap' "$ZOHARA_HOST_LOG" | tail -170 | cut -c1-170
   [ "$what" = touch-controls ] || grep -a 'wl_keyboard\|data_device\|wl_touch\|wl_seat' pictures/editor.log | grep -v keymap | cut -c1-160 | tail -60; exit 1; }
