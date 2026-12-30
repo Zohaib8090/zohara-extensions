@@ -303,6 +303,9 @@ impl Host {
         if let Ok(apis) = std::env::var("ZOHARA_APIS") {
             command.arg("--apis").arg(apis);
         }
+        if let Ok(log) = std::env::var("ZOHARA_HOST_LOG") {
+            command.env("WAYLAND_DEBUG", "1").stderr(std::fs::File::create(log).unwrap());
+        }
         let mut host = Self(command.spawn().unwrap());
         std::thread::sleep(Duration::from_millis(3000));
         if runs {

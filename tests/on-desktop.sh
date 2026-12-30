@@ -10,6 +10,7 @@ which=$1 what=${2:-touch-controls}
 [ "$what" = shortcut-pad ] && only=the_shortcut_pad || only=a_real_desktop
 # a setting that somebody else's program asks for is not to be kept, nor its settings program started
 export ZOHARA_EDITOR=${ZOHARA_EDITOR:-mousepad} GSETTINGS_BACKEND=memory GDK_BACKEND=wayland NO_AT_BRIDGE=1
+[ "$what" = touch-controls ] || export ZOHARA_HOST_LOG=pictures/host.log
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p pictures
 export ZOHARA_EXTENSIONS=${ZOHARA_EXTENSIONS:-/usr/bin/zohara-extensions} ZOHARA_TRY=${ZOHARA_TRY:-/usr/share/zohara/extensions/os.zohara.$what}
@@ -77,4 +78,5 @@ else
   sleep 2
 fi
 WAYLAND_DISPLAY=$socket "$test" "$only" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220
-  [ "$what" = touch-controls ] || grep -a 'wl_keyboard\|data_device\|wl_touch\|wl_seat' pictures/editor.log | grep -v keymap | cut -c1-160 | (head -40; echo ...; tail -80); exit 1; }
+  [ -z "${ZOHARA_HOST_LOG:-}" ] || grep -av 'wl_region\|global(\|keymap' "$ZOHARA_HOST_LOG" | tail -170 | cut -c1-170
+  [ "$what" = touch-controls ] || grep -a 'wl_keyboard\|data_device\|wl_touch\|wl_seat' pictures/editor.log | grep -v keymap | cut -c1-160 | tail -60; exit 1; }
