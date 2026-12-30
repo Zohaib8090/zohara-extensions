@@ -34,9 +34,9 @@ case $which in
     export XDG_CURRENT_DESKTOP=KDE QT_QPA_PLATFORM=offscreen
     # another desktop in it fills the screen
     [ "$which" = kwin ] || printf '[General]\ncount=1\nrules=1\n[1]\nDescription=all\nfullscreen=true\nfullscreenrule=2\n' > "$XDG_RUNTIME_DIR/kwin/kwinrulesrc"
-    kbuildsycoca6 2>/dev/null || kbuildsycoca5 2>/dev/null || true
+    env -u XDG_DATA_HOME kbuildsycoca6 2>/dev/null || env -u XDG_DATA_HOME kbuildsycoca5 2>/dev/null || true
     eval "$(dbus-launch --sh-syntax)"
-    XDG_DATA_HOME= XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/kwin kwin_wayland --virtual --width 1280 --height 720 --no-lockscreen --socket wayland-0 > "pictures/$which-kwin.log" 2>&1 &
+    env -u XDG_DATA_HOME XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/kwin kwin_wayland --virtual --width 1280 --height 720 --no-lockscreen --socket wayland-0 > "pictures/$which-kwin.log" 2>&1 &
     ;;
 esac
 desktop=$!

@@ -287,7 +287,13 @@ impl Drop for Host {
 fn wait(queue: &mut EventQueue<State>, state: &mut State, what: &str, is: impl Fn(&State) -> bool) {
     let until = Instant::now() + Duration::from_secs(8);
     while !is(state) {
-        assert!(Instant::now() < until, "waited in vain: {what}. Keys: {:?}", state.keys);
+        assert!(
+            Instant::now() < until,
+            "waited in vain: {what}. Keys: {:?}, buttons: {:?}, over: {}",
+            state.keys,
+            state.buttons,
+            state.is_over
+        );
         queue.roundtrip(state).unwrap();
         std::thread::sleep(Duration::from_millis(10));
     }
