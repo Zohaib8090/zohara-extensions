@@ -50,7 +50,7 @@ picture 0-desktop
 keyboard
 picture 1-normal-dark
 # where the keyboard starts: the Q key is the first thing that changed there, 8 pixels below its upper edge
-top=$(magick "$pictures/0-desktop.png" "$pictures/1-normal-dark.png" -crop 40x740+40+0 +repage -compose difference -composite -threshold 2% -format '%@' info: | sed 's/.*+//')
+top=$(magick "$pictures/0-desktop.png" "$pictures/1-normal-dark.png" -crop 16x740+14+0 +repage -compose difference -composite -threshold 5% -format '%@' info: | sed 's/.*+//')
 top=$((top - 8))
 echo "the keyboard starts at $top"
 [ "$top" -gt 300 ] && [ "$top" -lt 500 ] || { echo "FAILED: no keyboard was shown"; tail -50 "$pictures"/*.log; exit 1; }
@@ -80,7 +80,7 @@ for folder in /usr/share/zohara/extensions/os.zohara.keyboard-*; do
     mode dark
 done
 
-# every way back to the normal look, while the keyboard is up and after it was away
+# every way back to the normal look, while the keyboard is up
 last=${folder##*/}
 choose false "$last"; picture 2-switched-off
 check "the main switch gives the normal look" "$(corner 2-switched-off)" "$normal"
