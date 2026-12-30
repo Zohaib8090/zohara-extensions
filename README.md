@@ -30,6 +30,7 @@ extensions, so there is nothing that could answer a call.
 - [Permissions and what could go wrong](docs/PERMISSIONS.md)
 - [Write an extension](docs/WRITE-ONE.md), and [ask for an API that is missing](docs/WRITE-ONE.md#ask-for-an-api)
 - [What is not decided, and what comes next](docs/NEXT.md)
+- [How the packages get to people](docs/PUBLISH.md)
 
 ## Build and test
 
