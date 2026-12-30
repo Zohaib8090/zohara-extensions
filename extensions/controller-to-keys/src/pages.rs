@@ -65,6 +65,22 @@ impl Sheet {
         self.all.last_mut().expect("it was just put there")
     }
 
+    /// Zohara lets controls cover 40% of the screen. On a small one all of them get a little smaller, each where it is.
+    fn fit(&mut self) {
+        let most = self.screen.0 * self.screen.1 * 0.395;
+        // what is as small as a control may be does not get smaller, so the others have to do more
+        for _ in 0..8 {
+            let covered: f64 = self.all.iter().map(|c| c.w * c.h).sum();
+            if covered <= most {
+                return;
+            }
+            let part = (most / covered).sqrt();
+            for c in &mut self.all {
+                (c.w, c.h) = ((c.w * part).max(24.0), (c.h * part).max(24.0));
+            }
+        }
+    }
+
     /// Next to each other around the middle of the screen.
     fn row(&mut self, y: f64, choices: &[Choice]) {
         const GAP: f64 = 8.0;
@@ -138,6 +154,7 @@ impl App {
             Page::Name => self.name_page(&mut s),
             Page::Options => self.options_page(&mut s),
         }
+        s.fit();
         s.all
     }
 
