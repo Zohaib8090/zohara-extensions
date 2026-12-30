@@ -1,7 +1,7 @@
 //! What is on the screen: a small button while playing, and otherwise a picture of the controller and the pages about its parts.
 
 use zohara_extension::controller::{Kind, Side};
-use zohara_extension::{Control, Icon, Look, Shape, Style};
+use zohara_extension::{Control, Icon, Look, Part, Shape, Style};
 
 use crate::app::{App, Page, Tab};
 use crate::names::{self, ACTS};
@@ -239,7 +239,11 @@ impl App {
         for (n, button) in more.iter().enumerate() {
             let (column, row) = ((n % 7) as f64, (n / 7) as f64);
             let many = (more.len() - n / 7 * 7).min(7) as f64;
-            pair(button, ((column - (many - 1.0) / 2.0) * 126.0, 262.0 + row * 42.0), 70.0);
+            let across = (column - (many - 1.0) / 2.0) * 126.0;
+            // one control for both, or there would be more of them than Zohara shows
+            let c = s.put(&format!("part {button}"), at((across, 262.0 + row * 42.0)), (118.0 * k, 36.0 * k));
+            (c.shape, c.look) = (Shape::Row, if is_down(button) { Look::Marked } else { Look::Plain });
+            c.parts = vec![Part::Label(names::printed(kind, button).1), names::part(keys(button))];
         }
 
         for (button, (x, y)) in

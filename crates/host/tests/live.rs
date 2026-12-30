@@ -429,7 +429,8 @@ fn a_real_desktop_passes_the_keys_on() {
     // a window that the person is using
     const SIDE: i32 = 400;
     let file = std::fs::File::from(rustix::fs::memfd_create("window", rustix::fs::MemfdFlags::CLOEXEC).unwrap());
-    file.set_len(4 * (SIDE * SIDE) as u64).unwrap();
+    // a light one, so that the controls can be told from it on a picture
+    std::io::Write::write_all(&mut &file, &[0xc8, 0xcc, 0xc6, 0xff].repeat((SIDE * SIDE) as usize)).unwrap();
     let pool = shm.create_pool(file.as_fd(), 4 * SIDE * SIDE, &qh, ());
     let buffer = pool.create_buffer(0, SIDE, SIDE, 4 * SIDE, wl_shm::Format::Xrgb8888, &qh, ());
     let surface = compositor.create_surface(&qh, ());
