@@ -24,6 +24,8 @@ jobs:
     timeout-minutes: 60
     container:
       image: mirror.gcr.io/library/archlinux:latest
+      # Sway's program asks for a right that an ordinary container does not give
+      options: --privileged
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

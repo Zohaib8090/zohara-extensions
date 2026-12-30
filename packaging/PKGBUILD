@@ -44,6 +44,7 @@ _keyboard_theme() {
   pkgdesc="Keyboard theme: $(sed -n 's/^  "summary": "\(.*\)",$/\1/p' "$from/extension.json")"
   # the switch in Settings that turns extensions on comes with this
   depends=(zohara-extensions)
+  license=(MIT)
   install -Dm644 "$from/extension.json" "$from/theme.json" -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
