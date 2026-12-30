@@ -39,7 +39,7 @@ jobs:
         run: |
           git clone --depth 1 --branch "$DESKTOP" https://github.com/Zohaib8090/zohara-desktop /home/tester/zohara-desktop
           chown -R tester /home/tester/zohara-desktop
-          su tester -c 'cd /home/tester/zohara-desktop/compositor && cargo build --locked --features nested --bin zohara-session'
+          su tester -c 'cd /home/tester/zohara-desktop/compositor && cargo build --locked --features nested,drm --bin zohara-session'
       - name: Build and install the packages
         run: |
           cd packaging
