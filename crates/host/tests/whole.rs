@@ -19,20 +19,20 @@ struct World {
     host: Option<Child>,
 }
 
-/// The program of the touch controls. Cargo does not build it for the tests of another crate.
-fn touch_controls() -> &'static Path {
+/// The folder with the programs of our extensions. Cargo does not build them for the tests of another crate.
+fn programs() -> &'static Path {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BUILT.get_or_init(|| {
         let folder = Path::new(env!("CARGO_BIN_EXE_zohara-extensions")).parent().unwrap();
         let mut cargo = Command::new(env!("CARGO"));
         cargo
-            .args(["build", "--quiet", "--locked", "-p", "touch-controls", "--target-dir"])
+            .args(["build", "--quiet", "--locked", "-p", "touch-controls", "-p", "shortcut-pad", "--target-dir"])
             .arg(folder.parent().unwrap());
         if folder.ends_with("release") {
             cargo.arg("--release");
         }
         assert!(cargo.status().unwrap().success());
-        folder.join("touch-controls")
+        folder.to_owned()
     })
 }
 
@@ -47,11 +47,16 @@ impl World {
     }
 
     fn with_touch_controls(self) -> Self {
-        let to = self.folder.join("extensions").join(TOUCH);
+        self.with(TOUCH, "touch-controls")
+    }
+
+    /// One of our own.
+    fn with(self, id: &str, name: &str) -> Self {
+        let to = self.folder.join("extensions").join(id);
         std::fs::create_dir_all(&to).unwrap();
-        let from = Path::new(REPOSITORY).join("extensions/touch-controls/extension.json");
+        let from = Path::new(REPOSITORY).join("extensions").join(name).join("extension.json");
         std::fs::copy(from, to.join("extension.json")).unwrap();
-        std::fs::copy(touch_controls(), to.join("touch-controls")).unwrap();
+        std::fs::copy(programs().join(name), to.join(name)).unwrap();
         self
     }
 
@@ -352,6 +357,64 @@ fn trackpads_and_clicks() {
     w.desktop.up(0);
     a_moment();
     assert_eq!((buttons().len(), w.keys()), (10, vec![]));
+}
+
+/// Copy, fold, move, and one more shortcut, all with a finger.
+#[test]
+fn a_shortcut_pad() {
+    const PAD: &str = "os.zohara.shortcut-pad";
+    let mut w = World::new("pad", true).with(PAD, "shortcut-pad");
+    w.allow(PAD, &["overlay", "keys"]);
+    w.start();
+    wait("the pad", || w.desktop.seen().shown == 1);
+    // the handle, and the middle of a button below it
+    let (x, y) = (0.955 * 1280.0, 0.2 * 720.0);
+    let button = |n: usize| y + 46.5 + 60.0 * n as f64;
+    let (ctrl, c, v) = (29, 46, 47);
+
+    assert!(!w.desktop.down(9, x - 60.0, button(0)), "beside the pad a touch belongs to the program below");
+    assert!(w.desktop.down(0, x, button(0)));
+    wait("copy, once", || w.keys() == [(ctrl, true), (c, true), (c, false), (ctrl, false)]);
+    a_moment();
+    a_moment();
+    w.desktop.up(0);
+    a_moment();
+    assert_eq!(w.keys().len(), 4, "a finger that stays does not copy again");
+    let tap = |x: f64, y: f64| {
+        assert!(w.desktop.down(0, x, y), "nothing at {x} {y}");
+        w.desktop.up(0);
+        a_moment();
+    };
+    // undo repeats while it is held
+    w.desktop.down(0, x, button(4));
+    wait("three times", || w.keys().iter().filter(|k| **k == (44, true)).count() == 3);
+    w.desktop.up(0);
+    a_moment();
+    let before = w.keys().len();
+
+    tap(x, y);
+    assert!(!w.desktop.down(9, x, button(1)), "folded up");
+    w.desktop.down(0, x, y);
+    (1..=10).for_each(|n| w.desktop.moved(0, x - 60.0 * f64::from(n), y));
+    w.desktop.up(0);
+    a_moment();
+    let x = x - 600.0;
+    tap(x, y);
+    assert_eq!(w.keys().len(), before, "none of this pressed anything");
+    tap(x, button(1));
+    assert_eq!(w.keys()[before..], [(ctrl, true), (v, true), (v, false), (ctrl, false)]);
+
+    // the pencil, Shortcuts, Save, Back, Done
+    tap(x, y + 393.0);
+    for (x, y) in [(552.0, 27.0), (415.0, 296.0), (584.0, 27.0), (740.0, 27.0)] {
+        tap(x, y);
+    }
+    let kept: Value = serde_json::from_str(&w.kept(PAD, "pads.json")).unwrap();
+    assert_eq!(kept["pads"][0]["buttons"][6]["name"], "Save");
+    assert!((kept["pads"][0]["x"].as_f64().unwrap() - x / 1280.0).abs() < 0.001);
+    tap(x, button(6));
+    assert_eq!(w.keys().last_chunk(), Some(&[(ctrl, true), (31, true), (31, false), (ctrl, false)]));
+    assert_eq!(w.desktop.seen().wrong, [""; 0]);
 }
 
 #[test]

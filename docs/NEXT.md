@@ -5,7 +5,8 @@
 The tests put a finger on the touch controls, and a window gets the key: on a stand-in for the desktop, and with the installed packages on Sway and on KWin
 (Plasma's own compositor), each without a real screen. On Zohara's own compositor, in a window, the same is done with a mouse press and with fingers.
 On KWin and on Zohara's a trackpad also moves the pointer to a window, clicks there and scrolls
-(`.github/workflows/zohara-desktop.yml`). Not tried yet: a real touch screen, a whole Plasma or Zohara session, a game.
+(`.github/workflows/zohara-desktop.yml`). The shortcut pad copies, pastes, undoes and
+saves in a real text editor on all three. Not tried yet: a real touch screen, a whole Plasma or Zohara session, a game.
 
 ## Next
 

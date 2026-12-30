@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use zohara_extension::Shape;
+pub use zohara_extension_pages::Way;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -40,26 +41,6 @@ pub const READY: [(&str, &str); 4] = [
     ("Scroll up", "Wheel up"),
     ("Scroll down", "Wheel down"),
 ];
-
-/// What a button does with its keys while a finger is on it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Way {
-    /// Down as long as the finger is.
-    #[default]
-    Hold,
-    /// Down until the next touch.
-    Stays,
-    /// Down and up, quickly, again and again.
-    Repeats,
-    /// Down for a moment, however long the finger is.
-    Once,
-}
-
-impl Way {
-    pub const ALL: [(Self, &str); 4] =
-        [(Self::Hold, "Hold"), (Self::Stays, "Stays down"), (Self::Repeats, "Repeats"), (Self::Once, "Once")];
-}
 
 impl Kind {
     /// All of them with the names on the page where they are chosen.

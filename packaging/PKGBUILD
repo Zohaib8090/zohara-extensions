@@ -1,7 +1,7 @@
 # Maintainer: Zohaib Baig
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
-pkgname=(zohara-extensions zohara-extension-touch-controls)
+pkgname=(zohara-extensions zohara-extension-touch-controls zohara-extension-shortcut-pad)
 pkgver=${_PKGVER:-0.3.0}
 pkgrel=1
 arch=(x86_64)
@@ -34,6 +34,19 @@ package_zohara-extension-touch-controls() {
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.touch-controls"
   install -Dm755 target/release/touch-controls -t "$to/"
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
+}
+
+package_zohara-extension-shortcut-pad() {
+  pkgdesc="Copy, paste, undo and any other shortcut as floating buttons on the screen"
+  license=(MIT)
+  # the pictures, forms and styles of the buttons came with this version
+  depends=("zohara-extensions>=0.2.0" gcc-libs)
+  cd "$startdir/.."
+  local to="$pkgdir/usr/share/zohara/extensions/os.zohara.shortcut-pad"
+  install -Dm755 target/release/shortcut-pad -t "$to/"
+  install -Dm644 extensions/shortcut-pad/extension.json -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
 }

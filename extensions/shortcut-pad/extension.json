@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "id": "os.zohara.shortcut-pad",
+  "name": "Shortcut pad",
+  "summary": "Copy, paste, undo and any other shortcut as floating buttons, for when there is no keyboard at hand",
+  "publisher": "Zohara",
+  "version": "0.3.0",
+  "run": "shortcut-pad",
+  "needs": { "overlay": 1, "keys": 1 }
+}

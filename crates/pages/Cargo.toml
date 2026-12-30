@@ -1,0 +1,16 @@
+[package]
+name = "zohara-extension-pages"
+description = "What Zohara Extensions share that let people choose keys, pictures and colours on the screen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zohara-extension.workspace = true
+
+[lints]
+workspace = true

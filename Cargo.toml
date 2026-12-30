@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 zohara-extension-protocol = { path = "crates/protocol" }
 zohara-extension = { path = "crates/sdk" }
+zohara-extension-pages = { path = "crates/pages" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -1,5 +1,5 @@
 //! The same on a real desktop: Sway, KWin or whatever `WAYLAND_DISPLAY` is. A window has the keyboard, something presses a control of the
-//! touch controls, and the window has to get the key.
+//! touch controls, and the window has to get the key. The shortcut pad has to copy and paste in a text editor.
 //!
 //! Not run by itself: `cargo test --test live -- --ignored --nocapture`, with `ZOHARA_EXTENSIONS` as the installed program and `ZOHARA_TRY` as the
 //! folder of the touch controls. `ZOHARA_RUN` starts it as Settings does instead, with the choices in the settings file: Zohara's own desktop gives
@@ -289,6 +289,50 @@ fn the_mouse(glass: &Glass<'_>, queue: &mut EventQueue<State>, state: &mut State
 
 struct Host(Child);
 
+impl Host {
+    /// Starts the extensions, and gives them time to be there.
+    fn start() -> Self {
+        let program = std::env::var("ZOHARA_EXTENSIONS").unwrap_or(env!("CARGO_BIN_EXE_zohara-extensions").into());
+        let mut command = Command::new(program);
+        let runs = std::env::var_os("ZOHARA_RUN").is_some();
+        if runs {
+            command.arg("run");
+        } else {
+            command.arg("try").arg(std::env::var("ZOHARA_TRY").expect("the folder of the touch controls"));
+        }
+        if let Ok(apis) = std::env::var("ZOHARA_APIS") {
+            command.arg("--apis").arg(apis);
+        }
+        let mut host = Self(command.spawn().unwrap());
+        std::thread::sleep(Duration::from_millis(3000));
+        if runs {
+            assert!(
+                host.0.try_wait().unwrap().is_some_and(|s| s.success()),
+                "the desktop started another one in its place"
+            );
+        }
+        host
+    }
+}
+
+/// Takes a picture of the screen, if somebody wants one. `step` is a part of its name.
+fn picture(step: &str) {
+    if let Ok(picture) = std::env::var("ZOHARA_PICTURE") {
+        assert!(Command::new("sh").arg("-c").arg(picture).env("STEP", step).status().unwrap().success());
+    }
+}
+
+/// The desktop to press on when the one that is tested is a window there.
+fn outside() -> Option<(Connection, GlobalList, EventQueue<State>)> {
+    std::env::var_os("ZOHARA_OUTSIDE").map(|display| {
+        let folder = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
+        let stream = std::os::unix::net::UnixStream::connect(folder.join(display)).unwrap();
+        let connection = Connection::from_socket(stream).unwrap();
+        let (globals, queue) = registry_queue_init::<State>(&connection).unwrap();
+        (connection, globals, queue)
+    })
+}
+
 impl Drop for Host {
     fn drop(&mut self) {
         let _ = Command::new("kill").arg(self.0.id().to_string()).status();
@@ -327,13 +371,7 @@ fn a_real_desktop_passes_the_keys_on() {
         let offered = globals.contents().with_list(|l| l.iter().any(|g| g.interface.contains("virtual_keyboard")));
         assert!(!offered, "a program that the desktop did not start itself is not offered to press keys");
     }
-    let outside = std::env::var_os("ZOHARA_OUTSIDE").map(|display| {
-        let folder = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-        let stream = std::os::unix::net::UnixStream::connect(folder.join(display)).unwrap();
-        let connection = Connection::from_socket(stream).unwrap();
-        let (globals, queue) = registry_queue_init::<State>(&connection).unwrap();
-        (connection, globals, queue)
-    });
+    let outside = outside();
     let hand = match &outside {
         Some((_, globals, queue)) => {
             Hand::find(globals, &globals.bind(&queue.handle(), 1..=5, ()).unwrap(), &queue.handle())
@@ -362,28 +400,8 @@ fn a_real_desktop_passes_the_keys_on() {
     // its picture has to be on its way before anything else happens, or it opens in the middle of the first press
     queue.roundtrip(&mut state).unwrap();
 
-    let program = std::env::var("ZOHARA_EXTENSIONS").unwrap_or(env!("CARGO_BIN_EXE_zohara-extensions").into());
-    let mut command = Command::new(program);
-    let runs = std::env::var_os("ZOHARA_RUN").is_some();
-    if runs {
-        command.arg("run");
-    } else {
-        command.arg("try").arg(std::env::var("ZOHARA_TRY").expect("the folder of the touch controls"));
-    }
-    if let Ok(apis) = std::env::var("ZOHARA_APIS") {
-        command.arg("--apis").arg(apis);
-    }
-    let mut host = Host(command.spawn().unwrap());
-    std::thread::sleep(Duration::from_millis(3000));
-    if runs {
-        assert!(
-            host.0.try_wait().unwrap().is_some_and(|s| s.success()),
-            "the desktop started another one in its place"
-        );
-    }
-    if let Ok(picture) = std::env::var("ZOHARA_PICTURE") {
-        assert!(Command::new("sh").arg("-c").arg(picture).status().unwrap().success());
-    }
+    let _host = Host::start();
+    picture("");
 
     let at = |x: f64, y: f64| (x * f64::from(state.size.0), y * f64::from(state.size.1));
     // a desktop that had no pointer until now takes a moment to notice this one
@@ -423,4 +441,88 @@ fn a_real_desktop_passes_the_keys_on() {
         };
         the_mouse(&Glass { touch, flush: &flush }, &mut queue, &mut state);
     }
+}
+
+/// The shortcut pad and a real text editor (`ZOHARA_EDITOR`). What the editor saves says whether copy, paste, undo and redo happened in it.
+#[test]
+#[ignore = "needs a desktop"]
+fn the_shortcut_pad_works_in_a_text_editor() {
+    let connection = Connection::connect_to_env().unwrap();
+    let (globals, mut queue) = registry_queue_init::<State>(&connection).unwrap();
+    let (qh, mut state) = (queue.handle(), State::default());
+    let seat: WlSeat = globals.bind(&qh, 1..=5, ()).unwrap();
+    let _output: WlOutput = globals.bind(&qh, 1..=2, ()).unwrap();
+    wait(&mut queue, &mut state, "the size of the screen", |s| s.size.0 > 0);
+    let outside = outside();
+    let hand = match &outside {
+        Some((_, globals, queue)) => {
+            Hand::find(globals, &globals.bind(&queue.handle(), 1..=5, ()).unwrap(), &queue.handle())
+        }
+        None => Hand::find(&globals, &seat, &qh),
+    };
+    let flush = || {
+        connection.flush().unwrap();
+        if let Some((connection, ..)) = &outside {
+            connection.flush().unwrap();
+        }
+    };
+
+    const TEXT: &str = "Copied without a keyboard. ";
+    let file = std::env::temp_dir().join("shortcut-pad.txt");
+    std::fs::write(&file, TEXT).unwrap();
+    let editor = std::env::var("ZOHARA_EDITOR").expect("the text editor");
+    let _editor = Host(Command::new(editor).arg(&file).spawn().unwrap());
+    std::thread::sleep(Duration::from_secs(5));
+    let _host = Host::start();
+    flush();
+    std::thread::sleep(Duration::from_millis(500));
+
+    let size = state.size;
+    let (w, h) = (f64::from(size.0), f64::from(size.1));
+    let tap = |x: f64, y: f64| {
+        hand.down((x, y), size);
+        flush();
+        std::thread::sleep(Duration::from_millis(100));
+        hand.up();
+        flush();
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    let (x, y) = (0.955 * w, 0.2 * h);
+    let button = |n: usize| tap(x, y + 46.5 + 60.0 * n as f64);
+    let (copy, paste, select_all, undo, redo, save) = (0, 1, 3, 4, 5, 6);
+    // a desktop without a keyboard has one only once the first key is there
+    button(copy);
+    button(copy);
+    picture("-pad");
+    // Save is not on the pad yet: the pencil, Shortcuts, Save, Back, Done
+    tap(x, y + 393.0);
+    picture("-pad-changes");
+    tap(w / 2.0 - 88.0, 27.0);
+    tap(w / 2.0 - 225.0, 296.0);
+    picture("-pad-shortcuts");
+    tap(w / 2.0 - 56.0, 27.0);
+    tap(w / 2.0 + 100.0, 27.0);
+
+    let saved = |what: &str, times: usize| {
+        button(save);
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            let now = std::fs::read_to_string(&file).unwrap();
+            if now.trim_end_matches('\n') == TEXT.repeat(times) {
+                return;
+            }
+            if Instant::now() > until {
+                picture("-pad-failed");
+                panic!("{what}: the file has {now:?}");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    [select_all, copy, paste, paste, paste].into_iter().for_each(button);
+    saved("pasted over itself and then twice", 3);
+    button(undo);
+    saved("undo", 2);
+    button(redo);
+    saved("redo", 3);
+    picture("-pad-used");
 }

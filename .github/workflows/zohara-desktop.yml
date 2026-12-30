@@ -33,7 +33,7 @@ jobs:
       - name: Prepare Arch
         run: |
           pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon bubblewrap ttf-dejavu dbus sway kwin grim \
-            libinput libglvnd mesa pam seatd systemd-libs wayland libpulse pixman imagemagick
+            libinput libglvnd mesa pam seatd systemd-libs wayland libpulse pixman imagemagick mousepad
           useradd -m tester && chown -R tester .
       - name: Build the compositor
         run: |
@@ -51,8 +51,16 @@ jobs:
       - name: The same with fingers, in a window of KWin
         if: ${{ !cancelled() }}
         run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara-touch'
+      - name: The shortcut pad in a text editor
+        if: ${{ !cancelled() }}
+        run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara shortcut-pad'
+      - name: The same with fingers
+        if: ${{ !cancelled() }}
+        run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara-touch shortcut-pad'
       - name: What it looked like
         if: ${{ !cancelled() }}
         run: |
           grep 'zohara-' pictures/zohara.log | grep -v '@' || true
-          [ ! -f pictures/zohara.png ] || echo "PICTURE zohara $(magick pictures/zohara.png -quality 70 jpg:- | base64 -w0)"
+          for p in pictures/zohara*.png; do
+            [ ! -f "$p" ] || echo "PICTURE $(basename "$p") $(magick "$p" -quality 80 jpg:- | base64 -w0)"
+          done

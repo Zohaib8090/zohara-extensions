@@ -162,11 +162,7 @@ impl Layout {
     }
 
     pub fn write(&self, file: &Path) {
-        let new = file.with_extension("new");
-        let text = serde_json::to_string_pretty(self).expect("plain values");
-        if let Err(e) = std::fs::write(&new, text).and_then(|()| std::fs::rename(&new, file)) {
-            eprintln!("{}: {e}", file.display());
-        }
+        zohara_extension_pages::keep(file, self);
     }
 
     /// Values out of bounds would make Zohara refuse all of the controls.

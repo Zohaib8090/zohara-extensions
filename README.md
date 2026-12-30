@@ -21,6 +21,8 @@ extensions, so there is nothing that could answer a call.
 | `crates/host` | `zohara-extensions`, the one program that starts extensions, checks permissions and does what they ask |
 | `crates/sdk` | `zohara-extension`, for writing an extension in Rust |
 | `extensions/touch-controls` | The first extension: controls on a touch screen that press keys |
+| `extensions/shortcut-pad` | Copy, paste, undo and any other shortcut as floating buttons |
+| `crates/pages` | What those two share: the pages for choosing keys, pictures and colours on the screen |
 | `data/api.json` | Which part of the system answers each API |
 
 ## Read next

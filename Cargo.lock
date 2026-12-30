@@ -361,6 +361,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "shortcut-pad"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zohara-extension",
+ "zohara-extension-pages",
+]
+
+[[package]]
 name = "slotmap"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -474,6 +484,7 @@ dependencies = [
  "serde",
  "serde_json",
  "zohara-extension",
+ "zohara-extension-pages",
 ]
 
 [[package]]
@@ -726,6 +737,15 @@ dependencies = [
  "serde",
  "serde_json",
  "zohara-extension-protocol",
+]
+
+[[package]]
+name = "zohara-extension-pages"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zohara-extension",
 ]
 
 [[package]]

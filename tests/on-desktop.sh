@@ -1,14 +1,18 @@
 #!/bin/bash
 # Starts a real desktop without a screen and runs crates/host/tests/live.rs on it with the installed program.
-# usage: tests/on-desktop.sh sway|kwin|zohara|zohara-touch
+# usage: tests/on-desktop.sh sway|kwin|zohara|zohara-touch [shortcut-pad]
+# With the second word it tries the shortcut pad in a text editor, without it the touch controls.
 # The last one runs in a window of KWin, the only one that lets a test put a finger on the screen: that is needed to try the mouse.
 # zohara is the compositor of zohara-desktop, built with its feature `nested`, as a window on Sway; ZOHARA_SESSION is its program
 set -eu
 cd "$(dirname "$0")/.."
-which=$1
+which=$1 what=${2:-touch-controls}
+[ "$what" = shortcut-pad ] && only=the_shortcut_pad || only=a_real_desktop
+# a setting that somebody else's program asks for is not to be kept, nor its settings program started
+export ZOHARA_EDITOR=${ZOHARA_EDITOR:-mousepad} GSETTINGS_BACKEND=memory GDK_BACKEND=wayland NO_AT_BRIDGE=1
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p pictures
-export ZOHARA_EXTENSIONS=${ZOHARA_EXTENSIONS:-/usr/bin/zohara-extensions} ZOHARA_TRY=${ZOHARA_TRY:-/usr/share/zohara/extensions/os.zohara.touch-controls}
+export ZOHARA_EXTENSIONS=${ZOHARA_EXTENSIONS:-/usr/bin/zohara-extensions} ZOHARA_TRY=${ZOHARA_TRY:-/usr/share/zohara/extensions/os.zohara.$what}
 test=$(cargo test --locked --no-run -p zohara-extensions --test live --message-format=json 2>/dev/null | sed -n 's/.*"executable":"\([^"]*live-[^"]*\)".*/\1/p' | tail -1)
 [ -x "$test" ] || { echo "the test was not built"; exit 1; }
 
@@ -25,7 +29,7 @@ case $which in
     export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
     printf 'output HEADLESS-1 resolution 1280x720\noutput * bg #35506b solid_color\ndefault_border none\n' > "$XDG_RUNTIME_DIR/config"
     sway -c "$XDG_RUNTIME_DIR/config" > pictures/sway.log 2>&1 &
-    export ZOHARA_PICTURE="grim pictures/sway.png"
+    export ZOHARA_PICTURE='grim pictures/sway$STEP.png'
     ;;
   kwin | zohara-touch)
     # the test itself needs to touch the screen, which KWin allows a program with an entry like this one; ours has its own from the package
@@ -58,9 +62,9 @@ else
   # what Settings writes when the person switches it on and allows both
   export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/home XDG_CURRENT_DESKTOP=Zohara ZOHARA_RUN=1
   mkdir -p "$XDG_CONFIG_HOME/zohara"
-  echo '{"format":1,"enabled":true,"extensions":{"os.zohara.touch-controls":{"on":true,"allow":["overlay","keys","pointer"]}}}' > "$XDG_CONFIG_HOME/zohara/extensions.json"
+  echo '{"format":1,"enabled":true,"extensions":{"os.zohara.'"$what"'":{"on":true,"allow":["overlay","keys","pointer"]}}}' > "$XDG_CONFIG_HOME/zohara/extensions.json"
   unset ZOHARA_PICTURE
-  [ "$which" != zohara ] || export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara.png"
+  [ "$which" != zohara ] || export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara\$STEP.png"
   WAYLAND_DEBUG=1 LIBGL_ALWAYS_SOFTWARE=1 WAYLAND_DISPLAY=$socket "$ZOHARA_SESSION" --nested > "pictures/$which.log" 2>&1 &
   desktop="$desktop $!"
   socket=
@@ -72,4 +76,4 @@ else
   [ -n "$socket" ] || { echo "the compositor did not start"; cat "pictures/$which.log"; exit 1; }
   sleep 2
 fi
-WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220; exit 1; }
+WAYLAND_DISPLAY=$socket "$test" "$only" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220; exit 1; }
