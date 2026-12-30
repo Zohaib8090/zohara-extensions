@@ -34,7 +34,7 @@ YouTube lets programs read chat with a key that is free and your own:
 }
 ```
 
-In place of the name you can write the link of one stream; that is the only way for one that is not public in search. The key never leaves your computer except to YouTube.
+In place of the name you can write the link of one stream; an unlisted stream is found only that way. The key never leaves your computer except to YouTube.
 
 A key has 10,000 points a day, and one look into the chat costs 5. It looks every 8 seconds while people write and every 15 when they do not, so messages come
 that much later, and a day's points last between four and eight hours.

@@ -383,7 +383,9 @@ mod tests {
         }
 
         fn texts(&mut self) -> Vec<String> {
-            (0..99).for_each(|i| drop(self.chat.tick(self.now + Duration::from_secs(i))));
+            for i in 0..99 {
+                self.chat.tick(self.now + Duration::from_secs(i));
+            }
             self.chat.lines().into_iter().map(|l| format!("{}: {}", l.lead, l.text)).collect()
         }
 

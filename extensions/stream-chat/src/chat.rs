@@ -146,7 +146,9 @@ mod tests {
 
     /// Lets everything in that waits.
     fn wait(chat: &mut Chat, from: Instant) {
-        (1..200).for_each(|i| drop(chat.tick(from + PACE * i)));
+        for i in 1..200 {
+            chat.tick(from + PACE * i);
+        }
     }
 
     #[test]
