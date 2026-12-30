@@ -32,6 +32,7 @@ fn main() -> zohara_extension::Result {
                 eprintln!("refused: {why}");
                 Vec::new()
             }
+            _ => Vec::new(),
         };
         for one in what {
             match one {

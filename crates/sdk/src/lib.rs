@@ -26,14 +26,16 @@ use std::io::{BufRead, Write};
 use serde::Serialize;
 use serde_json::{Value, json};
 pub use zohara_extension_protocol::overlay::{Control, Icon, Look, Scene, Shape, Touch};
-pub use zohara_extension_protocol::text::{Colour, Hold, Line, TextBox};
+pub use zohara_extension_protocol::text::{Colour, Hold, Line, Page, TextBox};
 pub use zohara_extension_protocol::{Access, Error, Kind, keys, network};
 use zohara_extension_protocol::{Call, Message};
 
 /// The only thing that can fail is speaking to Zohara, and then it is time to end.
 pub type Result<T = ()> = std::result::Result<T, std::io::Error>;
 
+/// More are added with new APIs, so a `match` needs a `_`.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Event {
     /// What this extension may do, by API and version (`keys/1`). The first event, and again when the person changes something.
     Access(BTreeMap<String, Access>),
