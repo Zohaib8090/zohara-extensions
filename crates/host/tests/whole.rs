@@ -2,40 +2,45 @@
 //! screen, and a key comes out.
 
 mod desktop;
+mod internet;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use desktop::Desktop;
+use internet::Internet;
 use serde_json::{Value, json};
 use zohara_extension_protocol::keyboard_theme::KeyboardTheme;
 use zohara_extension_protocol::manifest::Manifest;
 
 const TOUCH: &str = "os.zohara.touch-controls";
+const CHAT: &str = "os.zohara.stream-chat";
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 struct World {
     folder: PathBuf,
     desktop: Desktop,
     host: Option<Child>,
+    internet: Option<Internet>,
 }
 
-/// The program of the touch controls. Cargo does not build it for the tests of another crate.
-fn touch_controls() -> &'static Path {
+/// The program of an extension. Cargo does not build it for the tests of another crate.
+fn program(name: &str) -> PathBuf {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    BUILT.get_or_init(|| {
+    let folder = BUILT.get_or_init(|| {
         let folder = Path::new(env!("CARGO_BIN_EXE_zohara-extensions")).parent().unwrap();
         let mut cargo = Command::new(env!("CARGO"));
         cargo
-            .args(["build", "--quiet", "--locked", "-p", "touch-controls", "--target-dir"])
+            .args(["build", "--quiet", "--locked", "-p", "touch-controls", "-p", "stream-chat", "--target-dir"])
             .arg(folder.parent().unwrap());
         if folder.ends_with("release") {
             cargo.arg("--release");
         }
         assert!(cargo.status().unwrap().success());
-        folder.join("touch-controls")
-    })
+        folder.to_owned()
+    });
+    folder.join(name)
 }
 
 impl World {
@@ -45,7 +50,7 @@ impl World {
             std::fs::create_dir_all(folder.join(made)).unwrap();
         }
         let desktop = Desktop::open(&folder.join("run/wayland-0"), keyboard);
-        Self { folder, desktop, host: None }
+        Self { folder, desktop, host: None, internet: None }
     }
 
     fn with_touch_controls(self) -> Self {
@@ -53,8 +58,27 @@ impl World {
         std::fs::create_dir_all(&to).unwrap();
         let from = Path::new(REPOSITORY).join("extensions/touch-controls/extension.json");
         std::fs::copy(from, to.join("extension.json")).unwrap();
-        std::fs::copy(touch_controls(), to.join("touch-controls")).unwrap();
+        std::fs::copy(program("touch-controls"), to.join("touch-controls")).unwrap();
         self
+    }
+
+    /// Stream chat, and an internet for it whose certificate is made out to `names`.
+    fn with_stream_chat(mut self, names: &[&str]) -> Self {
+        let to = self.folder.join("extensions").join(CHAT);
+        std::fs::create_dir_all(&to).unwrap();
+        let from = Path::new(REPOSITORY).join("extensions/stream-chat/extension.json");
+        std::fs::copy(from, to.join("extension.json")).unwrap();
+        std::fs::copy(program("stream-chat"), to.join("stream-chat")).unwrap();
+        std::fs::write(to.join("services.json"), json!({"twitch-client-id": internet::CLIENT}).to_string()).unwrap();
+        self.internet = Some(Internet::open(&self.folder, names));
+        self
+    }
+
+    /// Puts a file into the folder that an extension keeps.
+    fn keep(&self, id: &str, file: &str, text: &str) {
+        let folder = self.folder.join(".local/share/zohara/extensions").join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(file), text).unwrap();
     }
 
     /// An extension that is a shell script.
@@ -85,6 +109,9 @@ impl World {
         let mut c = Command::new(env!("CARGO_BIN_EXE_zohara-extensions"));
         c.arg("run").arg("--extensions").arg(self.folder.join("extensions"));
         c.arg("--apis").arg(Path::new(REPOSITORY).join("data/api.json"));
+        if let Some(internet) = &self.internet {
+            c.arg("--stand-in").arg(internet.address.to_string()).arg(&internet.certificate);
+        }
         c.env_clear().env("HOME", &self.folder).env("XDG_CONFIG_HOME", self.folder.join("config"));
         c.env("XDG_RUNTIME_DIR", self.folder.join("run"))
             .env("WAYLAND_DISPLAY", "wayland-0")
@@ -362,7 +389,92 @@ fn a_desktop_without_a_way_to_press_keys() {
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
-    assert_eq!(w.status()["apis"], json!({"overlay/1": "layer-shell", "keys/1": null, "pointer/1": null}));
+    assert_eq!(
+        w.status()["apis"],
+        json!({"overlay/1": "layer-shell", "text/1": "layer-shell", "network/1": "tls", "keys/1": null, "pointer/1": null})
+    );
+}
+
+// where Stream chat has them on a screen of 1280 by 720
+const HANDLE: (f64, f64) = (1252.0, 28.0);
+const SIGN_IN: (f64, f64) = (898.0, 109.0);
+const TWITCH: [&str; 2] = ["id.twitch.tv", "irc.chat.twitch.tv"];
+
+#[test]
+fn stream_chat_signs_in_to_twitch_and_reads() {
+    let mut w = World::new("twitch", true).with_stream_chat(&TWITCH);
+    w.allow(CHAT, &["overlay", "text", "network"]);
+    w.start();
+    wait("the chat", || w.desktop.seen().shown == 1);
+    let internet = w.internet.as_ref().unwrap();
+    a_moment();
+    assert_eq!(internet.asked(), [""; 0], "nothing is asked before the person signs in");
+    for (x, y) in [(1100.0, 28.0), (1000.0, 50.0), (640.0, 360.0)] {
+        assert!(!w.desktop.down(9, x, y), "the chat lets touches through");
+    }
+    let tap = |(x, y): (f64, f64)| {
+        assert!(w.desktop.down(0, x, y), "nothing at {x} {y}");
+        w.desktop.up(0);
+    };
+    tap(HANDLE);
+    wait("the menu", || w.desktop.down(1, SIGN_IN.0, SIGN_IN.1));
+    w.desktop.up(1);
+    wait("Twitch is asked for a code", || internet.was_asked("client_id=testclient&scopes=chat%3Aread"));
+    wait("it joins the person's own channel", || internet.was_asked("irc JOIN #zohaib"));
+    assert!(internet.was_asked("irc PASS oauth:tok1"));
+    wait("it answers", || internet.was_asked("irc PONG :tmi.twitch.tv"));
+    let before = w.desktop.seen().pictures;
+    wait("messages are drawn", || w.desktop.seen().pictures >= before + 5);
+    let kept: Value = serde_json::from_str(&w.kept(CHAT, "twitch.json")).unwrap();
+    assert_eq!(kept, json!({"access": "tok1", "refresh": "ref1"}));
+    let sent: Vec<String> = internet.asked().into_iter().filter(|l| l.starts_with("irc ")).collect();
+    assert!(sent.iter().all(|l| !l.contains("PRIVMSG")), "it only reads: {sent:?}");
+    assert_eq!(w.desktop.seen().wrong, [""; 0]);
+
+    // the chat goes where the handle is dragged
+    assert!(w.desktop.down(0, HANDLE.0, HANDLE.1));
+    w.desktop.moved(0, HANDLE.0 - 400.0, HANDLE.1 + 300.0);
+    w.desktop.moved(0, HANDLE.0 - 940.0, HANDLE.1 + 340.0);
+    a_moment();
+    w.desktop.up(0);
+    a_moment();
+    assert!(!w.desktop.down(1, HANDLE.0, HANDLE.1), "it is not there any more");
+    assert!(w.desktop.down(1, 12.0 + 320.0 - 16.0, 708.0 - 16.0), "it is at the bottom left");
+    w.desktop.up(1);
+    let look: Value = serde_json::from_str(&w.kept(CHAT, "look.json")).unwrap();
+    assert_eq!((&look["x"], &look["y"]), (&json!(0.0), &json!(1.0)));
+}
+
+#[test]
+fn stream_chat_reads_youtube_with_the_persons_key() {
+    let mut w = World::new("youtube", true).with_stream_chat(&["youtube.googleapis.com"]);
+    w.allow(CHAT, &["overlay", "text", "network"]);
+    w.start();
+    wait("a file to write into", || w.kept(CHAT, "youtube.json").contains("\"key\": \"\""));
+    // written while it runs
+    a_moment();
+    w.keep(CHAT, "youtube.json", r#"{"key":"key1","channel":"https://youtu.be/abcdefghijk"}"#);
+    let internet = w.internet.as_ref().unwrap();
+    wait("the chat is read", || internet.was_asked("/liveChat/messages?liveChatId=Chat1"));
+    assert!(internet.asked().iter().all(|l| l.starts_with("youtube.googleapis.com ")), "Twitch is not asked anything");
+
+    w.allow(CHAT, &["overlay", "text"]);
+    a_moment();
+    let before = internet.asked().len();
+    std::thread::sleep(Duration::from_secs(9));
+    assert_eq!(internet.asked().len(), before, "without the permission nothing goes out");
+}
+
+#[test]
+fn a_server_with_somebody_elses_certificate_is_told_nothing() {
+    let mut w = World::new("certificate", true).with_stream_chat(&["id.example.org"]);
+    w.keep(CHAT, "twitch.json", r#"{"access":"tok1","refresh":"ref1"}"#);
+    w.allow(CHAT, &["overlay", "text", "network"]);
+    w.start();
+    wait("the chat", || w.desktop.seen().shown == 1);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(w.internet.as_ref().unwrap().asked(), [""; 0]);
+    assert_eq!(w.status()["extensions"][CHAT]["running"], true);
 }
 
 #[test]

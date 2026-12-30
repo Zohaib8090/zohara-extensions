@@ -30,13 +30,16 @@ use serde_json::{Value, json};
 pub use zohara_extension_protocol::icons;
 pub use zohara_extension_protocol::overlay::{Color, Control, Icon, Look, Part, Scene, Shape, Style, Touch};
 pub use zohara_extension_protocol::pointer::Button;
-pub use zohara_extension_protocol::{Access, Error, Kind, keys};
+pub use zohara_extension_protocol::text::{Colour, Hold, Line, Page, TextBox};
+pub use zohara_extension_protocol::{Access, Error, Kind, keys, network};
 use zohara_extension_protocol::{Call, Message};
 
 /// The only thing that can fail is speaking to Zohara, and then it is time to end.
 pub type Result<T = ()> = std::result::Result<T, std::io::Error>;
 
+/// More are added with new APIs, so a `match` needs a `_`.
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub enum Event {
     /// What this extension may do, by API and version (`keys/1`). The first event, and again when the person changes something.
     Access(BTreeMap<String, Access>),
@@ -48,6 +51,12 @@ pub enum Event {
     Up(Touch),
     /// The desktop took this finger away.
     Cancel(u32),
+    /// The connection with this name is there.
+    Opened(String),
+    /// Something arrived on it. Where one piece ends says nothing: a sentence can come in two.
+    Data(String, Vec<u8>),
+    /// It ended, or could not be made. With the reason, unless the server simply ended it.
+    Closed(String, Option<String>),
     /// The call with this number was refused.
     Refused(u64, Error),
     /// Nothing happened for as long as [`Extension::next_within`] was told to wait.
@@ -117,6 +126,28 @@ impl<W: Write> Extension<W> {
         self.call("overlay/1.show", json!({ "controls": controls })).map(drop)
     }
 
+    /// Puts these boxes with writing on the screen, in place of the ones before.
+    pub fn write(&mut self, boxes: &[TextBox]) -> Result {
+        self.call("text/1.show", json!({ "boxes": boxes })).map(drop)
+    }
+
+    /// Connects to a server that `extension.json` names. `link` is your own name for the connection.
+    pub fn open(&mut self, link: &str, host: &str) -> Result {
+        self.call("network/1.open", network::Open { link: link.into(), host: host.into() }).map(drop)
+    }
+
+    pub fn send(&mut self, link: &str, data: &[u8]) -> Result {
+        for part in data.chunks(network::MOST_SENT) {
+            let data = network::to_base64(part);
+            self.call("network/1.send", network::Data { link: link.into(), data })?;
+        }
+        Ok(())
+    }
+
+    pub fn close(&mut self, link: &str) -> Result {
+        self.call("network/1.close", network::Link { link: link.into() }).map(drop)
+    }
+
     pub fn press(&mut self, key: &str) -> Result {
         self.call("keys/1.press", json!({ "key": key })).map(drop)
     }
@@ -155,9 +186,13 @@ fn read(message: Message) -> Option<Event> {
         Message::Done { .. } => return None,
     };
     let touch = |with| serde_json::from_value::<Touch>(with).ok();
+    let link = |with: &Value| with["link"].as_str().map(str::to_owned);
     Some(match event.as_str() {
         "host/1.access" => Event::Access(serde_json::from_value(with).ok()?),
-        "overlay/1.size" => Event::Size(with["w"].as_f64()?, with["h"].as_f64()?),
+        "network/1.opened" => Event::Opened(link(&with)?),
+        "network/1.data" => Event::Data(link(&with)?, network::from_base64(with["data"].as_str()?)?),
+        "network/1.closed" => Event::Closed(link(&with)?, with["why"].as_str().map(str::to_owned)),
+        "overlay/1.size" | "text/1.size" => Event::Size(with["w"].as_f64()?, with["h"].as_f64()?),
         "overlay/1.down" => Event::Down(touch(with)?),
         "overlay/1.move" => Event::Move(touch(with)?),
         "overlay/1.up" => Event::Up(touch(with)?),
@@ -179,12 +214,16 @@ mod tests {
             "{\"answer\":1,\"ok\":null}\n",
             "{\"answer\":2,\"error\":{\"kind\":\"denied\",\"message\":\"no\"}}\n",
             "{\"event\":\"overlay/1.down\",\"with\":{\"control\":\"a\",\"touch\":0,\"x\":1.5,\"y\":-2}}\n",
+            "{\"event\":\"network/1.data\",\"with\":{\"link\":\"a\",\"data\":\"aGk=\"}}\n",
+            "{\"event\":\"network/1.closed\",\"with\":{\"link\":\"a\",\"why\":null}}\n",
         );
         let mut out = Vec::new();
         let mut zohara = Extension::on(lines.as_bytes(), &mut out);
         assert_eq!(zohara.next(), Some(Event::Access([("keys/1".into(), Access::Denied)].into())));
         assert_eq!(zohara.next(), Some(Event::Refused(2, Error::new(Kind::Denied, "no"))));
         assert_eq!(zohara.next(), Some(Event::Down(Touch { control: "a".into(), touch: 0, x: 1.5, y: -2.0 })));
+        assert_eq!(zohara.next(), Some(Event::Data("a".into(), b"hi".to_vec())));
+        assert_eq!(zohara.next(), Some(Event::Closed("a".into(), None)));
         assert_eq!(zohara.next(), None);
         assert_eq!(zohara.next_within(Duration::from_secs(9)), None);
         zohara.press("W").unwrap();

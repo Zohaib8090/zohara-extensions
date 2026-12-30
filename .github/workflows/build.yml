@@ -5,8 +5,8 @@ name: Build Zohara Extensions
 
 on:
   push:
-    # extensions-v1 only to try the build: nothing but main can be published
-    branches: [main, extensions-v1]
+    # extensions-alpha only to try the build: nothing but main can be published
+    branches: [main, extensions-alpha]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
@@ -49,8 +49,8 @@ jobs:
           cd packaging
           su builder -c "_PKGVER=$version makepkg --noconfirm"
           ls -l ./*.pkg.tar.zst
-          # the program, the touch controls and one for each theme
-          [ "$(ls ./*.pkg.tar.zst | wc -l)" = $((2 + $(ls ../keyboard-themes | wc -l))) ]
+          # the program, the touch controls, Stream chat and one for each theme
+          [ "$(ls ./*.pkg.tar.zst | wc -l)" = $((3 + $(ls ../keyboard-themes | wc -l))) ]
       - name: They install, and the extensions are good ones
         run: |
           pacman -U --noconfirm packaging/*.pkg.tar.zst

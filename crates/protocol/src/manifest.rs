@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::keyboard_theme::KeyboardTheme;
+use crate::network;
 
 pub const FILE: &str = "extension.json";
 
@@ -30,6 +31,9 @@ pub struct Manifest {
     /// The ones it can.
     #[serde(default)]
     pub can_use: BTreeMap<String, u32>,
+    /// The servers it speaks with through `network`, and no others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
 }
 
 fn text(name: &str, value: &str, most: usize) -> Result<(), String> {
@@ -82,7 +86,29 @@ impl Manifest {
         if let Some(both) = m.needs.keys().find(|api| m.can_use.contains_key(*api)) {
             return Err(format!("{both} is in both needs and can-use"));
         }
+        m.check_network()?;
         Ok(m)
+    }
+
+    fn check_network(&self) -> Result<(), String> {
+        if let Some(bad) = self.hosts.iter().find(|h| network::host(h).is_none()) {
+            return Err(format!(
+                "hosts has {bad:?}, which is not a server's name like example.org or example.org:6697"
+            ));
+        }
+        if self.hosts.len() > network::MOST_HOSTS {
+            return Err(format!("hosts has more than {} names", network::MOST_HOSTS));
+        }
+        if self.uses("network").is_some() == self.hosts.is_empty() {
+            return Err("network and hosts go together: hosts names the servers it speaks with".into());
+        }
+        // docs/PERMISSIONS.md: somebody far away could then press keys or click here
+        if self.uses("network").is_some()
+            && let Some(other) = ["keys", "pointer"].into_iter().find(|api| self.uses(api).is_some())
+        {
+            return Err(format!("an extension cannot have both network and {other}"));
+        }
+        Ok(())
     }
 
     /// Reads the one in `folder`, whose name has to be the id unless `any_name`.
@@ -141,6 +167,22 @@ mod tests {
         }
         assert!(Manifest::parse(&theme.replace("theme.json", "../theme.json")).is_err());
         assert!(Manifest::parse(&GOOD.replace("\"run\":\"hello\",", "")).is_err(), "neither of the two");
+    }
+
+    #[test]
+    fn the_network() {
+        let with = |uses: &str, hosts: &str| {
+            let json = GOOD.replace("\"can-use\":{\"keys\":1}", &format!("\"can-use\":{uses},\"hosts\":{hosts}"));
+            Manifest::parse(&json)
+        };
+        let m = with(r#"{"network":1}"#, r#"["example.org","irc.example.org:6697"]"#).unwrap();
+        assert_eq!(m.hosts.len(), 2);
+        assert!(with(r#"{"network":1}"#, "[]").is_err(), "it has to say where to");
+        assert!(with("{}", r#"["example.org"]"#).is_err());
+        assert!(with(r#"{"network":1}"#, r#"["192.168.1.1"]"#).is_err());
+        assert!(with(r#"{"network":1}"#, r#"["*"]"#).is_err());
+        assert!(with(r#"{"network":1,"keys":1}"#, r#"["example.org"]"#).is_err(), "keys pressed from far away");
+        assert!(with(r#"{"network":1,"pointer":1}"#, r#"["example.org"]"#).is_err(), "clicks from far away");
     }
 
     #[test]

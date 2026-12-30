@@ -4,6 +4,10 @@
 //! Not run by itself: `cargo test --test live -- --ignored --nocapture`, with `ZOHARA_EXTENSIONS` as the installed program and `ZOHARA_TRY` as the
 //! folder of the touch controls. `ZOHARA_RUN` starts it as Settings does instead, with the choices in the settings file: Zohara's own desktop gives
 //! keys only to one that it started itself. `ZOHARA_OUTSIDE` is the desktop to press on when the one that is tested is a window there. `ZOHARA_PICTURE` is a command that takes a picture of the screen.
+//!
+//! And Stream chat (`ZOHARA_CHAT` is its folder) over a window that fills the screen, with a stand-in for Twitch: clicks on the chat reach the window.
+
+mod internet;
 
 use std::os::fd::AsFd;
 use std::process::{Child, Command};
@@ -21,6 +25,7 @@ use wayland_client::protocol::{
     wl_shm::{self, WlShm},
     wl_shm_pool::WlShmPool,
     wl_surface::WlSurface,
+    wl_touch::{self, WlTouch},
 };
 use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum, delegate_noop};
 use wayland_protocols::xdg::shell::client::{
@@ -50,6 +55,9 @@ struct State {
     buttons: Vec<(u32, bool)>,
     wheel: f64,
     buffer: Option<(WlSurface, WlBuffer)>,
+    /// Clicks and touches that the window got.
+    clicks: usize,
+    touch: Option<WlTouch>,
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
@@ -113,12 +121,15 @@ impl Dispatch<WlOutput, ()> for State {
 impl Dispatch<WlSeat, ()> for State {
     fn event(state: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
         if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = event {
-            if c.contains(wl_seat::Capability::Pointer) && state.pointer.is_none() {
-                state.pointer = Some(seat.get_pointer(qh, ()));
-            }
             let has = c.contains(wl_seat::Capability::Keyboard);
             if has && state.keyboard.is_none() {
                 state.keyboard = Some(seat.get_keyboard(qh, ()));
+            }
+            if c.contains(wl_seat::Capability::Pointer) && state.pointer.is_none() {
+                state.pointer = Some(seat.get_pointer(qh, ()));
+            }
+            if c.contains(wl_seat::Capability::Touch) && state.touch.is_none() {
+                state.touch = Some(seat.get_touch(qh, ()));
             }
         }
     }
@@ -155,12 +166,22 @@ impl Dispatch<WlPointer, ()> for State {
                 state.at = surface_x;
             }
             wl_pointer::Event::Button { button, state: s, .. } => {
-                state.buttons.push((button, s == WEnum::Value(wl_pointer::ButtonState::Pressed)));
+                let down = s == WEnum::Value(wl_pointer::ButtonState::Pressed);
+                state.clicks += usize::from(down);
+                state.buttons.push((button, down));
             }
             wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } => {
                 state.wheel += value;
             }
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlTouch, ()> for State {
+    fn event(state: &mut Self, _: &WlTouch, event: wl_touch::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_touch::Event::Down { .. } = event {
+            state.clicks += 1;
         }
     }
 }
@@ -190,7 +211,7 @@ impl Hand {
             Self::Mouse(m) => {
                 m.motion_absolute(0, x as u32, y as u32, size.0, size.1);
                 m.frame();
-                m.button(0, 0x110, wayland_client::protocol::wl_pointer::ButtonState::Pressed);
+                m.button(0, 0x110, wl_pointer::ButtonState::Pressed);
                 m.frame();
             }
         }
@@ -203,7 +224,7 @@ impl Hand {
                 t.touch_frame();
             }
             Self::Mouse(m) => {
-                m.button(0, 0x110, wayland_client::protocol::wl_pointer::ButtonState::Released);
+                m.button(0, 0x110, wl_pointer::ButtonState::Released);
                 m.frame();
             }
         }
@@ -423,4 +444,125 @@ fn a_real_desktop_passes_the_keys_on() {
         };
         the_mouse(&Glass { touch, flush: &flush }, &mut queue, &mut state);
     }
+}
+
+/// Something like a game, so that the picture shows whether the chat can be read over it. Four bytes for each pixel, blue first.
+fn a_game((w, h): (u32, u32)) -> Vec<u8> {
+    let (fw, fh) = (f64::from(w), f64::from(h));
+    let mut all = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (f64::from(x) / fw, f64::from(y) / fh);
+            let hill = |base: f64, high: f64, often: f64, from: f64| {
+                base - high * ((fx * often + from).sin() * 0.6 + (fx * often * 2.3).sin() * 0.4)
+            };
+            let block = f64::from((x / 32 * 7 + y / 32 * 13) % 5) * 4.0;
+            let (r, g, b) = if fy > hill(0.86, 0.03, 9.0, 0.0) {
+                (92.0 + block, 148.0 + block, 70.0)
+            } else if fy > hill(0.66, 0.09, 6.0, 1.0) {
+                (66.0 + block, 118.0 + block, 84.0)
+            } else if fy > hill(0.5, 0.14, 4.0, 2.4) {
+                (110.0, 142.0, 160.0)
+            } else if (fx - 0.86).hypot((fy - 0.16) * fh / fw) < 0.05 {
+                (255.0, 244.0, 200.0)
+            } else {
+                (120.0 + 120.0 * fy, 180.0 + 80.0 * fy, 236.0)
+            };
+            all.extend([b as u8, g as u8, r as u8, 255]);
+        }
+    }
+    all
+}
+
+#[test]
+#[ignore = "needs a desktop"]
+fn stream_chat_over_a_window_that_fills_the_screen() {
+    use std::io::Write;
+    let connection = Connection::connect_to_env().unwrap();
+    let (globals, mut queue) = registry_queue_init::<State>(&connection).unwrap();
+    let (qh, mut state) = (queue.handle(), State::default());
+    let compositor: WlCompositor = globals.bind(&qh, 4..=5, ()).unwrap();
+    let base: XdgWmBase = globals.bind(&qh, 1..=1, ()).unwrap();
+    let shm: WlShm = globals.bind(&qh, 1..=1, ()).unwrap();
+    let seat: WlSeat = globals.bind(&qh, 1..=5, ()).unwrap();
+    let _output: WlOutput = globals.bind(&qh, 1..=2, ()).unwrap();
+    let hand = Hand::find(&globals, &seat, &qh);
+    wait(&mut queue, &mut state, "the screen", |s| s.size.0 > 0);
+    let size = state.size;
+    assert_eq!(size, (1280, 720), "the places below are for this size");
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    let mut file = std::fs::File::from(rustix::fs::memfd_create("game", rustix::fs::MemfdFlags::CLOEXEC).unwrap());
+    file.write_all(&a_game(size)).unwrap();
+    let pool = shm.create_pool(file.as_fd(), 4 * w * h, &qh, ());
+    let buffer = pool.create_buffer(0, w, h, 4 * w, wl_shm::Format::Xrgb8888, &qh, ());
+    let surface = compositor.create_surface(&qh, ());
+    let xdg = base.get_xdg_surface(&surface, &qh, ());
+    let top = xdg.get_toplevel(&qh, ());
+    top.set_fullscreen(None);
+    state.buffer = Some((surface.clone(), buffer));
+    surface.commit();
+    wait(&mut queue, &mut state, "the window", |s| s.drawn);
+    queue.roundtrip(&mut state).unwrap();
+
+    // the installed one, with a name for Twitch in it, and a home of its own
+    let home = std::env::temp_dir().join(format!("zohara-live-chat-{}", std::process::id()));
+    let folder = home.join("os.zohara.stream-chat");
+    std::fs::create_dir_all(&folder).unwrap();
+    let installed = std::path::PathBuf::from(std::env::var("ZOHARA_CHAT").expect("the folder of Stream chat"));
+    for file in ["extension.json", "stream-chat"] {
+        std::fs::copy(installed.join(file), folder.join(file)).unwrap();
+    }
+    let services = format!(r#"{{"twitch-client-id":"{}"}}"#, internet::CLIENT);
+    std::fs::write(folder.join("services.json"), services).unwrap();
+    let internet = internet::Internet::open(&home, &["id.twitch.tv", "irc.chat.twitch.tv"]);
+    let program = std::env::var("ZOHARA_EXTENSIONS").unwrap_or(env!("CARGO_BIN_EXE_zohara-extensions").into());
+    let mut command = Command::new(program);
+    command.arg("try").arg(&folder).arg("--stand-in").arg(internet.address.to_string()).arg(&internet.certificate);
+    command.env("XDG_DATA_HOME", home.join("data")).env("XDG_STATE_HOME", home.join("state"));
+    let _host = Host(command.spawn().unwrap());
+    std::thread::sleep(Duration::from_millis(1500));
+
+    let mut press = |state: &mut State, x: f64, y: f64| {
+        let before = state.clicks;
+        hand.down((x, y), size);
+        queue.roundtrip(state).unwrap();
+        std::thread::sleep(Duration::from_millis(80));
+        hand.up();
+        queue.roundtrip(state).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        queue.roundtrip(state).unwrap();
+        state.clicks - before
+    };
+    let picture = |name: &str| {
+        if let Ok(take) = std::env::var("ZOHARA_PICTURE") {
+            let take = take.replace(".png", &format!("-{name}.png"));
+            assert!(Command::new("sh").arg("-c").arg(take).status().unwrap().success());
+        }
+    };
+    assert_eq!(press(&mut state, 640.0, 400.0), 1, "the window gets clicks");
+    assert_eq!(press(&mut state, 1050.0, 40.0), 1, "also those on the chat");
+    assert_eq!(press(&mut state, 1252.0, 28.0), 0, "but not those on the handle");
+    picture("menu");
+    // a desktop that draws without a graphics card can take a while to show the menu; until then the window gets the click
+    let asked = Instant::now();
+    while press(&mut state, 898.0, 109.0) != 0 {
+        let look = std::fs::read_to_string(home.join("data/zohara/extensions/os.zohara.stream-chat/look.json"));
+        assert!(asked.elapsed() < Duration::from_secs(6), "there is no Sign in. The chat is at {look:?}");
+    }
+    println!("Sign in was there after {} ms", asked.elapsed().as_millis());
+    let until = Instant::now() + Duration::from_secs(15);
+    let mut with_code = false;
+    while !internet.was_asked("irc PONG") {
+        assert!(Instant::now() < until, "{:?}", internet.asked());
+        if !with_code && internet.was_asked("/oauth2/device") {
+            std::thread::sleep(Duration::from_millis(600));
+            picture("code");
+            with_code = true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_secs(3));
+    picture("chat");
+    assert_eq!(press(&mut state, 1050.0, 100.0), 1, "clicks on the messages reach the window");
+    let _ = std::fs::remove_dir_all(&home);
 }

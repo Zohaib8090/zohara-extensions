@@ -49,6 +49,7 @@ fn main() -> zohara_extension::Result {
                 eprintln!("refused: {why}");
                 Vec::new()
             }
+            _ => Vec::new(),
         };
         // also while other fingers have much to say
         if last.elapsed() >= TICK && app.ticks() {

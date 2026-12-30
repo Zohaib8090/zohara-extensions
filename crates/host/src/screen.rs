@@ -2,6 +2,7 @@
 //! see-through surface over the whole screen, which takes touches only where its controls are.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
 use ab_glyph::FontVec;
 use smithay_client_toolkit::{
@@ -32,12 +33,16 @@ use smithay_client_toolkit::{
 };
 use zohara_extension_protocol::overlay::{Control, Touch};
 use zohara_extension_protocol::pointer;
+use zohara_extension_protocol::text::TextBox;
 
 use crate::draw;
 use crate::hub::Finger;
 use crate::pointing::Pointing;
+use crate::text::{Canvas, Writer};
 use crate::typing::{Layout, Typing};
 
+/// How long a desktop has to ask for the next picture.
+const PATIENCE: Duration = Duration::from_millis(100);
 /// The mouse counts as one more finger.
 const MOUSE: u32 = 1000;
 
@@ -62,6 +67,8 @@ pub struct Screen {
     pointer: Option<WlPointer>,
     keyboard: Option<smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard>,
     font: Option<FontVec>,
+    /// Made when there is something to write: it reads every typeface of the system.
+    writer: Option<Writer>,
     overlays: BTreeMap<String, Overlay>,
     /// Which control each finger went down on: the extension, the control and where its middle was.
     fingers: BTreeMap<u32, (String, String, (f64, f64))>,
@@ -75,8 +82,11 @@ struct Overlay {
     size: Option<(u32, u32)>,
     scale: i32,
     controls: Vec<Control>,
+    /// Boxes with writing, and the name on them. They are below the controls, and never take a touch.
+    boxes: Vec<TextBox>,
+    name: String,
     /// Drawn, and the desktop has not asked for the next picture yet.
-    waiting: bool,
+    waiting: Option<Instant>,
     changed: bool,
 }
 
@@ -95,17 +105,20 @@ impl Screen {
         let mut answered = Answered::new();
 
         let mut layers = None;
-        for part in parts("overlay", 1) {
-            match part.as_str() {
-                "layer-shell" => layers = LayerShell::bind(&globals, &qh).ok(),
-                other => eprintln!("zohara-extensions: this version does not know {other:?} for overlays"),
+        for api in ["overlay", "text"] {
+            for part in parts(api, 1) {
+                match part.as_str() {
+                    "layer-shell" if layers.is_none() => layers = LayerShell::bind(&globals, &qh).ok(),
+                    "layer-shell" => {}
+                    other => eprintln!("zohara-extensions: this version does not know {other:?} for {api}"),
+                }
+                if part == "layer-shell" && layers.is_some() {
+                    answered.insert((api.into(), 1), Some(part));
+                    break;
+                }
             }
-            if layers.is_some() {
-                answered.insert(("overlay".into(), 1), Some(part));
-                break;
-            }
+            answered.entry((api.into(), 1)).or_default();
         }
-        answered.entry(("overlay".into(), 1)).or_default();
         let (typing, by) = Typing::find(&parts("keys", 1), &globals, &qh).unzip();
         answered.insert(("keys".into(), 1), by);
         let (pointing, by) = Pointing::find(&parts("pointer", 1), &globals, &qh).unzip();
@@ -125,6 +138,7 @@ impl Screen {
             pointer: None,
             keyboard: None,
             font: draw::typeface(),
+            writer: None,
             overlays: BTreeMap::new(),
             fingers: BTreeMap::new(),
             size: None,
@@ -135,17 +149,31 @@ impl Screen {
 
     pub fn show(&mut self, extension: &str, controls: Vec<Control>) {
         if controls.is_empty() {
-            self.overlays.remove(extension);
             self.fingers.retain(|_, (whose, ..)| whose != extension);
-            return;
         }
+        self.change(extension, controls.is_empty(), |o| o.controls = controls);
+    }
+
+    /// Puts boxes with writing on the screen, with the extension's name on them.
+    pub fn write(&mut self, extension: &str, name: String, boxes: Vec<TextBox>) {
+        self.change(extension, boxes.is_empty(), |o| (o.boxes, o.name) = (boxes, name));
+    }
+
+    /// Changes what an extension shows. Its surface is there for as long as there is anything on it.
+    fn change(&mut self, extension: &str, to_nothing: bool, change: impl FnOnce(&mut Overlay)) {
         if !self.overlays.contains_key(extension) {
+            if to_nothing {
+                return;
+            }
             let Some(new) = self.new_overlay() else { return };
             self.overlays.insert(extension.into(), new);
         }
         if let Some(o) = self.overlays.get_mut(extension) {
-            o.controls = controls;
+            change(o);
             o.changed = true;
+            if o.controls.is_empty() && o.boxes.is_empty() {
+                self.overlays.remove(extension);
+            }
         }
         self.draw(extension);
     }
@@ -205,13 +233,23 @@ impl Screen {
         let pool = SlotPool::new(4096, &self.shm)
             .inspect_err(|e| eprintln!("zohara-extensions: no memory to draw in: {e}"))
             .ok()?;
-        Some(Overlay { layer, pool, size: None, scale: 1, controls: Vec::new(), waiting: false, changed: false })
+        Some(Overlay {
+            layer,
+            pool,
+            size: None,
+            scale: 1,
+            controls: Vec::new(),
+            boxes: Vec::new(),
+            name: String::new(),
+            waiting: None,
+            changed: false,
+        })
     }
 
     fn draw(&mut self, extension: &str) {
         let Some(o) = self.overlays.get_mut(extension) else { return };
         let Some((w, h)) = o.size else { return };
-        if o.waiting || !o.changed {
+        if !o.changed || o.waiting.is_some_and(|since| since.elapsed() < PATIENCE) {
             return;
         }
         o.changed = false;
@@ -223,6 +261,10 @@ impl Screen {
         };
         canvas.fill(0);
         let size = (f64::from(w), f64::from(h));
+        if !o.boxes.is_empty() {
+            let mut canvas = Canvas { data: &mut *canvas, across: across as usize, down: down as usize };
+            self.writer.get_or_insert_default().boxes(&mut canvas, &o.boxes, &o.name, size, o.scale);
+        }
         if let Some(mut pixels) = tiny_skia::PixmapMut::from_bytes(canvas, across, down) {
             draw::controls(&mut pixels, &o.controls, size, o.scale, self.font.as_ref());
         }
@@ -239,8 +281,16 @@ impl Screen {
         surface.damage_buffer(0, 0, across as i32, down as i32);
         surface.frame(&self.qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
         if buffer.attach_to(surface).is_ok() {
-            o.waiting = true;
+            o.waiting = Some(Instant::now());
             o.layer.commit();
+        }
+    }
+
+    /// Draws what has waited for too long. A desktop may never ask for the next picture, as when it thinks that this one cannot be seen; but what can
+    /// be touched has to change all the same.
+    pub fn draw_late(&mut self) {
+        for extension in self.overlays.keys().cloned().collect::<Vec<_>>() {
+            self.draw(&extension);
         }
     }
 
@@ -345,7 +395,7 @@ impl CompositorHandler for Screen {
     fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: &WlSurface, _: u32) {
         let Some(id) = self.whose(surface) else { return };
         if let Some(o) = self.overlays.get_mut(&id) {
-            o.waiting = false;
+            o.waiting = None;
         }
         self.draw(&id);
     }
@@ -356,13 +406,14 @@ impl CompositorHandler for Screen {
 }
 
 impl LayerShellHandler for Screen {
-    /// The screen it was on is gone. The controls come back on another one, if there is any.
+    /// The screen it was on is gone. What was on it comes back on another one, if there is any.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         let Some(id) = self.whose(layer.wl_surface()) else { return };
         self.cancel_all();
-        let controls = self.overlays.remove(&id).map(|o| o.controls).unwrap_or_default();
+        let Some(gone) = self.overlays.remove(&id) else { return };
         if self.outputs.outputs().next().is_some() {
-            self.show(&id, controls);
+            self.show(&id, gone.controls);
+            self.write(&id, gone.name, gone.boxes);
         }
     }
 
@@ -396,8 +447,12 @@ impl OutputHandler for Screen {
     /// The first screen's size, until a surface says it exactly.
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
         if self.size.is_none()
-            && let Some((w, h)) = self.outputs.info(&output).and_then(|i| i.logical_size)
+            && let Some(info) = self.outputs.info(&output)
         {
+            // a desktop that does not say it in its own units says at least how many pixels there are
+            let pixels = info.modes.iter().find(|m| m.current).map(|m| m.dimensions);
+            let scale = info.scale_factor.max(1);
+            let Some((w, h)) = info.logical_size.or(pixels.map(|(w, h)| (w / scale, h / scale))) else { return };
             self.sized((f64::from(w), f64::from(h)));
         }
     }

@@ -19,6 +19,7 @@ use zohara_extension_protocol::manifest::Manifest;
 use zohara_extension_protocol::{Error, Message};
 
 use crate::hub::{Effect, Hub};
+use crate::network::{Network, StandIn};
 use crate::runner::{Ending, Runner};
 use crate::screen::{Answered, Heard, Screen};
 
@@ -34,6 +35,8 @@ pub struct Setup {
     pub extensions: PathBuf,
     /// `extensions.json`; `None` to run one extension with everything allowed (`try`).
     pub choices: Option<PathBuf>,
+    /// For tests: what answers in place of the internet.
+    pub stand_in: Option<StandIn>,
 }
 
 struct Installed {
@@ -50,6 +53,7 @@ pub struct Host {
     setup: Setup,
     screen: Screen,
     hub: Hub,
+    network: Network,
     answered: Answered,
     choices: Choices,
     processes: BTreeMap<String, Process>,
@@ -126,7 +130,10 @@ pub fn run(setup: Setup) -> Result<(), String> {
     let _lock = only_one(&runtime)?;
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let parts = |api: &str, version| setup.apis.parts(api, version, &desktops).unwrap_or_default().to_vec();
-    let (connection, queue, screen, answered) = Screen::connect(parts)?;
+    let (connection, queue, screen, mut answered) = Screen::connect(parts)?;
+    // the same on every desktop; api.json can still take it away
+    let tls = setup.apis.parts("network", 1, &desktops).unwrap_or_default().iter().find(|part| *part == "tls").cloned();
+    answered.insert(("network".into(), 1), tls);
     for ((api, version), by) in &answered {
         log(&format!("{api}/{version}: {}", by.as_deref().unwrap_or("nothing on this desktop answers it")));
     }
@@ -155,10 +162,23 @@ pub fn run(setup: Setup) -> Result<(), String> {
         })
         .map_err(|e| failed(e.error))?;
 
+    let (network, news) = Network::new(setup.stand_in.clone());
+    handle
+        .insert_source(news, |event, (), host| {
+            if let calloop::channel::Event::Msg(news) = event
+                && host.network.is_wanted(&news)
+            {
+                let effects = host.hub.link(&news.extension, &news.link, news.what);
+                host.carry_out(effects);
+            }
+        })
+        .map_err(|e| e.error.to_string())?;
+
     let there = answered.iter().filter(|(_, by)| by.is_some()).map(|(api, _)| api.clone());
     let mut host = Host {
         hub: Hub::new(there.collect::<Vec<_>>()),
         setup,
+        network,
         screen,
         answered,
         choices,
@@ -410,6 +430,10 @@ impl Host {
                 Effect::Button(code, down) => self.screen.button(code, down),
                 Effect::Move(by) => self.screen.move_pointer(by),
                 Effect::Scroll(by) => self.screen.scroll(by),
+                Effect::Write(id, name, boxes) => self.screen.write(&id, name, boxes),
+                Effect::Open(id, link, host) => self.network.open(&id, &link, &host),
+                Effect::Send(id, link, data) => self.network.send(&id, &link, &data),
+                Effect::Close(id, link) => self.network.close(&id, &link),
                 Effect::Tell(id, message) => {
                     let told = self.processes.get_mut(&id).map(|p| p.runner.tell(&message));
                     self.unless_fault(&id, told);
@@ -430,6 +454,7 @@ impl Host {
             let sent = self.processes.get_mut(&id).map(|p| p.runner.send());
             self.unless_fault(&id, sent);
         }
+        self.screen.draw_late();
         let now = Instant::now();
         self.ending.retain_mut(|e| !e.is_over(now));
         TimeoutAction::ToDuration(OFTEN)

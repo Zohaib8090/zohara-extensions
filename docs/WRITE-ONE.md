@@ -23,7 +23,7 @@ hello            the program, in any language that Zohara OS can run
 ```
 
 `id` is a name you own, written backwards. `needs` lists every API it uses with the version. It may only use what is listed. An API that it can do
-without goes in `"can-use"` instead: the extension starts without it.
+without goes in `"can-use"` instead: the extension starts without it. One that uses `network` also names its servers in `"hosts"` ([API](API.md#network1-speak-with-servers)).
 
 ## In Rust
 

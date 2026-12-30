@@ -9,6 +9,7 @@ which=$1
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p pictures
 export ZOHARA_EXTENSIONS=${ZOHARA_EXTENSIONS:-/usr/bin/zohara-extensions} ZOHARA_TRY=${ZOHARA_TRY:-/usr/share/zohara/extensions/os.zohara.touch-controls}
+export ZOHARA_CHAT=/usr/share/zohara/extensions/os.zohara.stream-chat
 test=$(cargo test --locked --no-run -p zohara-extensions --test live --message-format=json 2>/dev/null | sed -n 's/.*"executable":"\([^"]*live-[^"]*\)".*/\1/p' | tail -1)
 [ -x "$test" ] || { echo "the test was not built"; exit 1; }
 
@@ -52,6 +53,7 @@ done
 [ -n "$socket" ] || { echo "$which did not start"; cat pictures/"$which"*.log; exit 1; }
 sleep 1
 export ZOHARA_OUTSIDE=$socket
+only=
 if [ "${which#zohara}" = "$which" ]; then
   unset ZOHARA_OUTSIDE
 else
@@ -60,6 +62,8 @@ else
   mkdir -p "$XDG_CONFIG_HOME/zohara"
   echo '{"format":1,"enabled":true,"extensions":{"os.zohara.touch-controls":{"on":true,"allow":["overlay","keys","pointer"]}}}' > "$XDG_CONFIG_HOME/zohara/extensions.json"
   unset ZOHARA_PICTURE
+  # Stream chat is tried on Sway and KWin, where the window has the size that it expects
+  only=a_real_desktop
   [ "$which" != zohara ] || export ZOHARA_PICTURE="WAYLAND_DISPLAY=$socket grim pictures/zohara.png"
   WAYLAND_DEBUG=1 LIBGL_ALWAYS_SOFTWARE=1 WAYLAND_DISPLAY=$socket "$ZOHARA_SESSION" --nested > "pictures/$which.log" 2>&1 &
   desktop="$desktop $!"
@@ -72,4 +76,4 @@ else
   [ -n "$socket" ] || { echo "the compositor did not start"; cat "pictures/$which.log"; exit 1; }
   sleep 2
 fi
-WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220; exit 1; }
+WAYLAND_DISPLAY=$socket "$test" $only --ignored --nocapture --test-threads 1 || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220; exit 1; }

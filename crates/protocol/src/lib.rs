@@ -6,8 +6,10 @@ pub mod icons;
 pub mod keyboard_theme;
 pub mod keys;
 pub mod manifest;
+pub mod network;
 pub mod overlay;
 pub mod pointer;
+pub mod text;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

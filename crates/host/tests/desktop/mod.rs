@@ -52,6 +52,8 @@ pub struct Seen {
     pub has_layout: bool,
     /// Surfaces with a picture now.
     pub shown: usize,
+    /// Pictures that were put on the screen so far.
+    pub pictures: usize,
     /// Something a program must not do.
     pub wrong: Vec<String>,
 }
@@ -307,6 +309,7 @@ requests!(WlSurface, Shared, |state, object, request, data, init| {
             }
             if let Some(buffer) = s.new_buffer.take() {
                 s.shown = buffer.is_some();
+                state.seen.lock().unwrap().pictures += usize::from(s.shown);
                 if let Some(b) = buffer {
                     b.release();
                 }

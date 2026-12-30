@@ -4,12 +4,13 @@ name: Keyboard themes
 
 on:
   push:
-    branches: [keyboard-themes]
+    branches: [main, extensions-alpha]
+    paths: ['keyboard-themes/**', 'crates/protocol/src/keyboard_theme.rs', 'tests/keyboard-themes.sh', '.github/workflows/keyboard.yml']
   workflow_dispatch:
     inputs:
       desktop:
         description: The branch of zohara-desktop to try them on
-        default: keyboard-themes
+        default: extensions-alpha
 
 permissions:
   contents: read
@@ -31,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Zohaib8090/zohara-desktop
-          ref: ${{ inputs.desktop || 'keyboard-themes' }}
+          ref: ${{ inputs.desktop || 'extensions-alpha' }}
           path: desktop
       - name: Install what the desktop is built with, and a screen
         run: |

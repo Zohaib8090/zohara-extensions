@@ -9,7 +9,10 @@ use serde_json::{Value, json};
 use zohara_extension_protocol::manifest::Manifest;
 use zohara_extension_protocol::overlay::{Control, Scene, Touch};
 use zohara_extension_protocol::pointer::{self, is_button};
-use zohara_extension_protocol::{Access, Call, Error, Kind, Message, keys, split_call};
+use zohara_extension_protocol::text::{Page, TextBox};
+use zohara_extension_protocol::{Access, Call, Error, Kind, Message, keys, network, split_call};
+
+use crate::network::What;
 
 /// How long after the last finger has lifted a key may still be pressed.
 const AFTER: Duration = Duration::from_millis(250);
@@ -28,6 +31,12 @@ pub enum Effect {
     Button(u32, bool),
     Move(pointer::Move),
     Scroll(pointer::Scroll),
+    /// Put these boxes of an extension on the screen, in place of the ones before. The second one is its name.
+    Write(String, String, Vec<TextBox>),
+    /// Connect an extension's link to a server.
+    Open(String, String, String),
+    Send(String, String, Vec<u8>),
+    Close(String, String),
 }
 
 /// What makes a key or a button of the mouse go down or up.
@@ -55,6 +64,8 @@ struct Running {
     room: usize,
     /// Keys and buttons of the mouse: no number is both.
     held: BTreeSet<u32>,
+    page: Page,
+    links: BTreeSet<String>,
 }
 
 impl Running {
@@ -97,6 +108,8 @@ impl Hub {
             used: BTreeSet::new(),
             room: 0,
             held: BTreeSet::new(),
+            page: Page::default(),
+            links: BTreeSet::new(),
         };
         self.running.insert(id.clone(), new);
         self.tell_access(&id)
@@ -105,6 +118,8 @@ impl Hub {
     /// An extension ended, whatever the reason: nothing of it stays on the screen or held down.
     pub fn ended(&mut self, id: &str) -> Vec<Effect> {
         let mut effects = self.release_all(id, |_| true);
+        effects.extend(self.erase(id));
+        effects.extend(self.close_all(id));
         if let Some(gone) = self.running.remove(id)
             && !gone.scene.controls.is_empty()
         {
@@ -126,11 +141,19 @@ impl Hub {
             r.fingers.clear();
             effects.push(Effect::Show(id.into(), Vec::new()));
         }
-        if !r.allow.contains("keys") {
+        let may = |api: &str| r.allow.contains(api);
+        let (keys, pointer, text, network) = (may("keys"), may("pointer"), may("text"), may("network"));
+        if !keys {
             effects.extend(self.release_all(id, |code| !is_button(code)));
         }
-        if !self.running.get(id).is_some_and(|r| r.allow.contains("pointer")) {
+        if !pointer {
             effects.extend(self.release_all(id, is_button));
+        }
+        if !text {
+            effects.extend(self.erase(id));
+        }
+        if !network {
+            effects.extend(self.close_all(id));
         }
         effects.extend(self.tell_access(id));
         effects
@@ -150,6 +173,9 @@ impl Hub {
             {
                 r.scene = Scene::default();
                 effects.push(Effect::Show(id.clone(), Vec::new()));
+            }
+            if self.running.get(&id).is_some_and(|r| !r.page.fits(size)) {
+                effects.extend(self.erase(&id));
             }
             effects.extend(self.tell_size(&id));
         }
@@ -211,6 +237,10 @@ impl Hub {
         }
         match (api, version, name) {
             ("overlay", 1, "show") => self.show(id, read(call.with)?),
+            ("text", 1, "show") => self.write(id, read(call.with)?),
+            ("network", 1, "open") => self.open(id, read(call.with)?),
+            ("network", 1, "send") => self.send(id, read(call.with)?),
+            ("network", 1, "close") => self.close(id, read(call.with)?),
             ("keys", 1, "press") => self.press(id, read(call.with)?, now),
             ("keys", 1, "release") => self.release(id, read(call.with)?),
             ("keys", 1, "release-all") => Ok(self.release_all(id, |code| !is_button(code))),
@@ -256,8 +286,10 @@ impl Hub {
     fn tell_size(&self, id: &str) -> Option<Effect> {
         let (w, h) = self.screen?;
         let r = self.running.get(id)?;
-        let may = r.manifest.uses("overlay") == Some(1) && self.access(r, "overlay", 1) == Access::Allowed;
-        may.then(|| Effect::Tell(id.into(), event("overlay/1.size", json!({ "w": w, "h": h }))))
+        // the same for both, and whoever has both hears it once
+        let may = |api: &str| r.manifest.uses(api) == Some(1) && self.access(r, api, 1) == Access::Allowed;
+        let name = ["overlay", "text"].into_iter().find(|api| may(api))?;
+        Some(Effect::Tell(id.into(), event(&format!("{name}/1.size"), json!({ "w": w, "h": h }))))
     }
 
     fn show(&mut self, id: &str, scene: Scene) -> Result<Vec<Effect>, Error> {
@@ -265,6 +297,77 @@ impl Hub {
         let r = self.running.get_mut(id).expect("checked by the caller");
         r.scene = scene.clone();
         Ok(vec![Effect::Show(id.into(), scene.controls)])
+    }
+
+    fn write(&mut self, id: &str, page: Page) -> Result<Vec<Effect>, Error> {
+        page.check(self.screen).map_err(Error::invalid)?;
+        let r = self.running.get_mut(id).expect("checked by the caller");
+        r.page = page.clone();
+        Ok(vec![Effect::Write(id.into(), r.manifest.name.clone(), page.boxes)])
+    }
+
+    fn erase(&mut self, id: &str) -> Option<Effect> {
+        let r = self.running.get_mut(id)?;
+        let page = std::mem::take(&mut r.page);
+        (!page.boxes.is_empty()).then(|| Effect::Write(id.into(), r.manifest.name.clone(), Vec::new()))
+    }
+
+    fn open(&mut self, id: &str, open: network::Open) -> Result<Vec<Effect>, Error> {
+        let r = self.running.get_mut(id).expect("checked by the caller");
+        if open.link.is_empty() || open.link.chars().count() > 32 || open.link.chars().any(char::is_control) {
+            return Err(Error::invalid("a link has 1 to 32 characters"));
+        }
+        // compared as names, so that the usual port may be written or not
+        let asked = network::host(&open.host);
+        if asked.is_none() || !r.manifest.hosts.iter().any(|h| network::host(h) == asked) {
+            return Err(Error::invalid(format!("extension.json does not name {:?} in hosts", open.host)));
+        }
+        if r.links.contains(&open.link) {
+            return Err(Error::invalid(format!("there is a link {} already", open.link)));
+        }
+        if r.links.len() >= network::MOST_LINKS {
+            return Err(Error::new(Kind::NotNow, format!("more than {} connections", network::MOST_LINKS)));
+        }
+        r.links.insert(open.link.clone());
+        Ok(vec![Effect::Open(id.into(), open.link, open.host)])
+    }
+
+    fn send(&mut self, id: &str, sent: network::Data) -> Result<Vec<Effect>, Error> {
+        let data = network::from_base64(&sent.data).ok_or_else(|| Error::invalid("data is not base64"))?;
+        if data.len() > network::MOST_SENT {
+            return Err(Error::invalid(format!("more than {} bytes at once", network::MOST_SENT)));
+        }
+        // the server may have ended it a moment ago, and the event is on its way
+        if !self.running.get(id).is_some_and(|r| r.links.contains(&sent.link)) {
+            return Err(Error::new(Kind::NotNow, format!("there is no link {}", sent.link)));
+        }
+        Ok(vec![Effect::Send(id.into(), sent.link, data)])
+    }
+
+    fn close(&mut self, id: &str, which: network::Link) -> Result<Vec<Effect>, Error> {
+        let had = self.running.get_mut(id).is_some_and(|r| r.links.remove(&which.link));
+        Ok(had.then(|| Effect::Close(id.into(), which.link)).into_iter().collect())
+    }
+
+    fn close_all(&mut self, id: &str) -> Vec<Effect> {
+        let links = self.running.get_mut(id).map(|r| std::mem::take(&mut r.links)).unwrap_or_default();
+        links.into_iter().map(|link| Effect::Close(id.into(), link)).collect()
+    }
+
+    /// Something happened on a link.
+    pub fn link(&mut self, id: &str, link: &str, what: What) -> Vec<Effect> {
+        let Some(r) = self.running.get_mut(id).filter(|r| r.links.contains(link)) else { return Vec::new() };
+        let message = match what {
+            What::Opened => event("network/1.opened", network::Link { link: link.into() }),
+            What::Data(data) => {
+                event("network/1.data", network::Data { link: link.into(), data: network::to_base64(&data) })
+            }
+            What::Closed(why) => {
+                r.links.remove(link);
+                event("network/1.closed", json!({ "link": link, "why": why }))
+            }
+        };
+        vec![Effect::Tell(id.into(), message)]
     }
 
     fn code(press: &keys::Press) -> Result<u32, Error> {
@@ -563,6 +666,95 @@ mod tests {
         assert_eq!(hub.ended(A), [Effect::Key(keys::SHIFT, false), Effect::Show(A.into(), vec![])]);
         assert_eq!(hub.ended(A), []);
         assert_eq!(hub.call(A, Call { id: 1, call: "keys/1.press".into(), with: json!({"key": "A"}) }, now), []);
+    }
+
+    const READER: &str = "org.example.reader";
+
+    fn reader(allowed: &[&str]) -> Hub {
+        let json = json!({"format": 1, "id": READER, "name": "Reader", "summary": "A", "publisher": "A", "version": "1", "run": "a",
+            "needs": {"text": 1, "network": 1}, "hosts": ["example.org", "irc.example.org:6697"]});
+        let mut hub = Hub::new([("text".into(), 1), ("network".into(), 1)]);
+        hub.screen((1280.0, 720.0));
+        hub.started(Manifest::parse(&json.to_string()).unwrap(), allow(allowed));
+        hub
+    }
+
+    fn open(hub: &mut Hub, link: &str, host: &str) -> (Result<(), Kind>, Vec<Effect>) {
+        call(hub, READER, "network/1.open", json!({"link": link, "host": host}), Instant::now())
+    }
+
+    #[test]
+    fn only_the_servers_it_names() {
+        let mut hub = reader(&["network"]);
+        for no in
+            ["example.com", "www.example.org", "example.org:80", "irc.example.org", "127.0.0.1", "", "example.org/"]
+        {
+            assert_eq!(open(&mut hub, "a", no), (Err(Kind::Invalid), vec![]), "{no}");
+        }
+        let opened = |link: &str, host: &str| (Ok(()), vec![Effect::Open(READER.into(), link.into(), host.into())]);
+        assert_eq!(open(&mut hub, "a", "example.org"), opened("a", "example.org"));
+        assert_eq!(open(&mut hub, "b", "example.org:443"), opened("b", "example.org:443"), "the same server");
+        assert_eq!(open(&mut hub, "a", "example.org").0, Err(Kind::Invalid), "the link is there");
+        assert_eq!(open(&mut hub, "", "example.org").0, Err(Kind::Invalid));
+        assert_eq!(open(&mut hub, "c", "irc.example.org:6697").0, Ok(()));
+        assert_eq!(open(&mut hub, "d", "example.org").0, Ok(()));
+        assert_eq!(open(&mut hub, "e", "example.org").0, Err(Kind::NotNow), "too many");
+        hub.link(READER, "d", What::Closed(None));
+        assert_eq!(open(&mut hub, "e", "example.org").0, Ok(()));
+    }
+
+    #[test]
+    fn what_a_link_carries() {
+        let (mut hub, now) = (reader(&["network"]), Instant::now());
+        let send = |hub: &mut Hub, link: &str, data: &str| {
+            call(hub, READER, "network/1.send", json!({"link": link, "data": data}), now)
+        };
+        assert_eq!(send(&mut hub, "a", "aGk=").0, Err(Kind::NotNow), "it is not open");
+        assert_eq!(open(&mut hub, "a", "example.org").0, Ok(()));
+        assert_eq!(
+            send(&mut hub, "a", "aGk="),
+            (Ok(()), vec![Effect::Send(READER.into(), "a".into(), b"hi".to_vec())])
+        );
+        assert_eq!(send(&mut hub, "a", "hi!").0, Err(Kind::Invalid));
+        assert_eq!(send(&mut hub, "a", &"AAAA".repeat(12_000)).0, Err(Kind::Invalid), "too much at once");
+        let told = |name: &str, with: Value| vec![Effect::Tell(READER.into(), event(name, with))];
+        assert_eq!(hub.link(READER, "a", What::Opened), told("network/1.opened", json!({"link": "a"})));
+        let data = told("network/1.data", json!({"link": "a", "data": "aGk="}));
+        assert_eq!(hub.link(READER, "a", What::Data(b"hi".to_vec())), data);
+        let closed = told("network/1.closed", json!({"link": "a", "why": "lost"}));
+        assert_eq!(hub.link(READER, "a", What::Closed(Some("lost".into()))), closed);
+        assert_eq!(hub.link(READER, "a", What::Data(b"hi".to_vec())), [], "it is over");
+    }
+
+    #[test]
+    fn without_the_permission_every_connection_ends() {
+        let mut hub = reader(&["text"]);
+        assert_eq!(open(&mut hub, "a", "example.org").0, Err(Kind::Denied));
+        hub.allow(READER, allow(&["network"]));
+        assert_eq!(open(&mut hub, "a", "example.org").0, Ok(()));
+        let effects = hub.allow(READER, allow(&["text"]));
+        assert_eq!(effects[0], Effect::Close(READER.into(), "a".into()));
+        hub.allow(READER, allow(&["network"]));
+        assert_eq!(open(&mut hub, "a", "example.org").0, Ok(()));
+        assert_eq!(hub.ended(READER), [Effect::Close(READER.into(), "a".into())]);
+    }
+
+    #[test]
+    fn writing_has_its_own_permission_and_carries_the_name() {
+        let (mut hub, now) = (reader(&["network"]), Instant::now());
+        let page = json!({"boxes": [{"x": 1, "y": 0, "w": 300, "h": 300, "lines": [{"text": "hello"}]}]});
+        let write = |hub: &mut Hub| call(hub, READER, "text/1.show", page.clone(), now);
+        assert_eq!(write(&mut hub).0, Err(Kind::Denied));
+        let effects = hub.allow(READER, allow(&["text"]));
+        assert!(matches!(&effects[1], Effect::Tell(_, Message::Event { event, .. }) if event == "text/1.size"));
+        let (result, effects) = write(&mut hub);
+        assert_eq!(result, Ok(()));
+        assert!(matches!(&effects[..], [Effect::Write(_, name, b)] if name == "Reader" && b.len() == 1), "{effects:?}");
+        let gone = Effect::Write(READER.into(), "Reader".into(), vec![]);
+        assert_eq!(hub.screen((400.0, 300.0))[0], gone, "too much of a small screen");
+        hub.screen((1280.0, 720.0));
+        assert_eq!(write(&mut hub).0, Ok(()));
+        assert_eq!(hub.allow(READER, allow(&[]))[0], gone);
     }
 
     #[test]
