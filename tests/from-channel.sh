@@ -4,8 +4,11 @@
 set -euo pipefail
 mkdir -p "$1"
 pictures=$(readlink -f "$1")
-source=${SOURCE:-https://github.com/Zohaib8090/zohara-packages/releases/download/channel-alpha}
-printf '\n[zohara-alpha]\nSigLevel = Optional TrustAll\nServer = %s\n' "$source" >> /etc/pacman.conf
+add() { printf '\n[%s]\nSigLevel = Optional TrustAll\nServer = %s\n' "$1" "$2" >> /etc/pacman.conf; }
+alpha=https://github.com/Zohaib8090/zohara-packages/releases/download/channel-alpha
+add zohara-alpha "${SOURCE:-$alpha}"
+# what these packages need of the others comes from the real one also in a rehearsal
+[ -z "${SOURCE:-}" ] || add zohara "$alpha"
 pacman -Sy --noconfirm
 
 echo "--- what the Store asks"
