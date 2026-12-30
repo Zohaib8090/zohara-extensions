@@ -85,8 +85,9 @@ impl Chat {
 /// Always the same for the same person, so that a conversation can be followed.
 fn colour(author: &str) -> Colour {
     const ALL: [Colour; 6] = [Colour::Amber, Colour::Green, Colour::Blue, Colour::Coral, Colour::Violet, Colour::Teal];
-    let sum = author.bytes().fold(5381u32, |sum, b| sum.wrapping_mul(33) ^ u32::from(b));
-    ALL[(sum >> 3) as usize % ALL.len()]
+    // FNV-1a; its upper half, as numbers that follow each other differ little in the lower one
+    let sum = author.bytes().fold(0x811c_9dc5u32, |sum, b| (sum ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    ALL[(sum >> 16) as usize % ALL.len()]
 }
 
 /// One line of plain words, `most` characters at most.
@@ -208,6 +209,6 @@ mod tests {
             .iter()
             .map(|n| format!("{:?}", colour(n)))
             .collect();
-        assert!(different.len() >= 3, "{different:?}");
+        assert!(different.len() >= 4, "{different:?}");
     }
 }

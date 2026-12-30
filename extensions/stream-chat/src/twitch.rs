@@ -385,8 +385,9 @@ impl Twitch {
     /// The code that the person has to type. It is shown whatever else there is.
     pub fn code(&self) -> Option<Vec<Line>> {
         let State::Code { user, .. } = &self.state else { return None };
-        let code = Line { lead: user.clone(), colour: Colour::Amber, text: String::new() };
-        Some(vec![Line::new("On your phone or here, open twitch.tv/activate and type this code:"), code])
+        let strong = |lead: &str, colour| Line { lead: lead.into(), colour, text: String::new() };
+        let first = Line::new("Open this page, on your phone or here, and type the code:");
+        Some(vec![first, strong("twitch.tv/activate", Colour::Blue), strong(user, Colour::Amber)])
     }
 
     /// How things stand, in a few words.
@@ -396,7 +397,7 @@ impl Twitch {
         }
         let because = |text: &str| if self.note.is_empty() { text.into() } else { format!("{}. {text}", self.note) };
         match &self.state {
-            State::SignedOut => because("Open the menu and press Sign in"),
+            State::SignedOut => because("Sign in from the menu"),
             State::Asking | State::Joining { .. } => "connecting".into(),
             State::Code { .. } => "waiting for the code".into(),
             State::Reading { .. } => format!("reading {}", self.login),
@@ -555,7 +556,7 @@ mod tests {
         let asked = std::mem::take(&mut t.out);
         assert!(sent(&asked).ends_with("client_id=client1&scopes=chat%3Aread"));
         t.answer(&asked, 200, r#"{"device_code":"dev1","user_code":"ABCDEFGH","interval":5,"expires_in":1800}"#);
-        assert_eq!(t.twitch.code().unwrap()[1].lead, "ABCDEFGH");
+        assert_eq!(t.twitch.code().unwrap()[2].lead, "ABCDEFGH");
         assert_eq!(t.wait(4), []);
         let asked = t.wait(1);
         assert!(
@@ -641,7 +642,7 @@ mod tests {
         let then = t.answer(&asked, 400, r#"{"status":400,"message":"Invalid refresh token"}"#);
         assert!(then.contains(&Out::Keep(FILE, String::new())));
         assert!(!t.twitch.is_signed_in());
-        assert_eq!(t.twitch.say(), "Twitch ended the sign-in. Open the menu and press Sign in");
+        assert_eq!(t.twitch.say(), "Twitch ended the sign-in. Sign in from the menu");
     }
 
     #[test]

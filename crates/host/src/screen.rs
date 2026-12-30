@@ -360,13 +360,14 @@ impl CompositorHandler for Screen {
 }
 
 impl LayerShellHandler for Screen {
-    /// The screen it was on is gone. The controls come back on another one, if there is any.
+    /// The screen it was on is gone. What was on it comes back on another one, if there is any.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
         let Some(id) = self.whose(layer.wl_surface()) else { return };
         self.cancel_all();
-        let controls = self.overlays.remove(&id).map(|o| o.controls).unwrap_or_default();
+        let Some(gone) = self.overlays.remove(&id) else { return };
         if self.outputs.outputs().next().is_some() {
-            self.show(&id, controls);
+            self.show(&id, gone.controls);
+            self.write(&id, gone.name, gone.boxes);
         }
     }
 

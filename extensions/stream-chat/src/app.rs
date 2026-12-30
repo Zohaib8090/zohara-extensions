@@ -230,7 +230,7 @@ impl App {
             return all;
         }
         let mut buttons =
-            vec![("smaller", "Smaller"), ("bigger", "Bigger"), ("clearer", "Clearer"), ("darker", "Darker")];
+            vec![("smaller", "Smaller"), ("bigger", "Bigger"), ("lighter", "Lighter"), ("darker", "Darker")];
         buttons.push(("hide", "Hide"));
         if self.twitch.is_there() {
             buttons.push(if self.twitch.is_signed_in() { ("sign-out", "Sign out") } else { ("sign-in", "Sign in") });
@@ -316,7 +316,7 @@ impl App {
         match which {
             "smaller" => look.size = look.size.saturating_sub(1),
             "bigger" => look.size = (look.size + 1).min(SIZES.len() - 1),
-            "clearer" => look.fade = look.fade.saturating_sub(1),
+            "lighter" => look.fade = look.fade.saturating_sub(1),
             "darker" => look.fade = (look.fade + 1).min(FADES.len() - 1),
             "hide" => (look.hidden, self.menu) = (true, false),
             "sign-in" if self.online => {
@@ -406,7 +406,7 @@ mod tests {
         let out = tap(&mut a, "bigger");
         assert!(matches!(&out[..], [Out::Keep(FILE, text)] if text.contains("\"size\":2")), "{out:?}");
         assert_eq!(a.boxes()[0].size, 18.0);
-        (0..9).for_each(|_| drop(tap(&mut a, "clearer")));
+        (0..9).for_each(|_| drop(tap(&mut a, "lighter")));
         tap(&mut a, "hide");
         assert!(a.boxes().is_empty() && a.controls().len() == 1, "only the handle stays");
         tap(&mut a, "handle");
