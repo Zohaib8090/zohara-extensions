@@ -245,15 +245,52 @@ fn a_key_is_mapped_on_the_screen_and_kept() {
     };
     tap(640.0 + 26.0, 29.0); // Edit
     tap(SPACE.0, SPACE.1);
-    tap(640.0 + 88.0, 29.0); // Change
-    tap(640.0 - 4.0 * 76.0, 0.55 * 720.0 - 0.5 * 60.0); // Q: second in the third row
-    tap(640.0, 0.06 * 720.0); // Back
-    tap(640.0, 29.0); // Done
+    tap(501.0, 73.0); // Keys
+    tap(640.0 - 4.0 * 76.0, 0.58 * 720.0 - 60.0); // Q: second in the second row
+    tap(584.0, 27.0); // Back
+    tap(680.0, 27.0); // Done
     assert_eq!(w.keys(), [], "nothing was pressed on the way");
     w.desktop.down(0, SPACE.0, SPACE.1);
     wait("Q", || w.keys() == [(16, true)]);
     let kept: Value = serde_json::from_str(&w.kept(TOUCH, "layout.json")).unwrap();
-    assert_eq!(kept["items"][1]["does"]["keys"], json!(["Q"]));
+    assert_eq!(kept["items"][1]["keys"], json!(["Q"]));
+
+    // and a new control of another kind
+    w.desktop.up(0);
+    tap(640.0 + 26.0, 29.0); // Edit
+    tap(598.0, 27.0); // Add
+    tap(1015.0, 264.0); // Switch: last in the second row
+    tap(680.0, 27.0); // Done
+    tap(640.0, 360.0);
+    assert_eq!(w.keys().last(), Some(&(33, true)), "F stays down without a finger");
+    tap(640.0, 360.0);
+    assert_eq!(w.keys().last(), Some(&(33, false)));
+    assert_eq!(w.desktop.seen().wrong, [""; 0]);
+}
+
+#[test]
+fn a_button_that_repeats() {
+    let mut w = World::new("repeats", true).with_touch_controls();
+    let folder = w.folder.join(".local/share/zohara/extensions").join(TOUCH);
+    std::fs::create_dir_all(&folder).unwrap();
+    let one =
+        json!({"x": 0.5, "y": 0.5, "size": 90, "kind": "hexagon", "keys": ["X"], "way": "repeats", "icon": "sword"});
+    std::fs::write(folder.join("layout.json"), json!({"items": [one], "opacity": 0.5}).to_string()).unwrap();
+    w.allow(TOUCH, &["overlay", "keys"]);
+    w.start();
+    wait("the control", || w.desktop.seen().shown == 1);
+    assert!(!w.desktop.down(9, 640.0 - 50.0, 360.0 - 42.0), "outside of a corner of the hexagon");
+    w.desktop.down(0, 640.0, 360.0);
+    let begun = Instant::now();
+    wait("five times", || w.keys().iter().filter(|k| **k == (45, true)).count() == 5);
+    // 80 ms for each, and a busy computer may take longer, but never less
+    assert!(begun.elapsed() > Duration::from_millis(250), "{:?}", begun.elapsed());
+    w.desktop.up(0);
+    a_moment();
+    let keys = w.keys();
+    assert_eq!(keys.last(), Some(&(45, false)));
+    a_moment();
+    assert_eq!(w.keys().len(), keys.len(), "it ends with the finger");
 }
 
 #[test]

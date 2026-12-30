@@ -22,10 +22,13 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-pub use zohara_extension_protocol::overlay::{Control, Icon, Look, Scene, Shape, Touch};
+pub use zohara_extension_protocol::icons;
+pub use zohara_extension_protocol::overlay::{Color, Control, Icon, Look, Part, Scene, Shape, Style, Touch};
 pub use zohara_extension_protocol::{Access, Error, Kind, keys};
 use zohara_extension_protocol::{Call, Message};
 
@@ -46,10 +49,12 @@ pub enum Event {
     Cancel(u32),
     /// The call with this number was refused.
     Refused(u64, Error),
+    /// Nothing happened for as long as [`Extension::next_within`] was told to wait.
+    Quiet,
 }
 
-pub struct Extension<R = std::io::StdinLock<'static>, W = std::io::Stdout> {
-    from: R,
+pub struct Extension<W = std::io::Stdout> {
+    events: Receiver<Event>,
     to: W,
     calls: u64,
 }
@@ -57,29 +62,41 @@ pub struct Extension<R = std::io::StdinLock<'static>, W = std::io::Stdout> {
 impl Extension {
     /// Speaks on standard input and output, which are for nothing else: print for people with `eprintln!`.
     pub fn start() -> Self {
-        Self::on(std::io::stdin().lock(), std::io::stdout())
+        Self::on(std::io::BufReader::new(std::io::stdin()), std::io::stdout())
     }
 }
 
-impl<R: BufRead, W: Write> Extension<R, W> {
+impl<W: Write> Extension<W> {
     /// Speaks on something else, for tests.
-    pub fn on(from: R, to: W) -> Self {
-        Self { from, to, calls: 0 }
+    pub fn on(mut from: impl BufRead + Send + 'static, to: W) -> Self {
+        let (tell, events) = channel();
+        std::thread::spawn(move || {
+            let mut line = String::new();
+            while from.read_line(&mut line).is_ok_and(|n| n > 0) {
+                // an event of a newer system that this does not know is passed over
+                if let Some(event) = serde_json::from_str(&line).ok().and_then(read)
+                    && tell.send(event).is_err()
+                {
+                    return;
+                }
+                line.clear();
+            }
+        });
+        Self { events, to, calls: 0 }
     }
 
     /// Waits for the next event. `None` when it is time to end.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<Event> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if self.from.read_line(&mut line).ok()? == 0 {
-                return None;
-            }
-            // an event of a newer system that this does not know is passed over
-            if let Some(event) = serde_json::from_str(&line).ok().and_then(read) {
-                return Some(event);
-            }
+        self.events.recv().ok()
+    }
+
+    /// The same, but gives [`Event::Quiet`] when nothing happens for this long: for what an extension does by the clock.
+    pub fn next_within(&mut self, time: Duration) -> Option<Event> {
+        match self.events.recv_timeout(time) {
+            Ok(event) => Some(event),
+            Err(RecvTimeoutError::Timeout) => Some(Event::Quiet),
+            Err(RecvTimeoutError::Disconnected) => None,
         }
     }
 
@@ -150,6 +167,7 @@ mod tests {
         assert_eq!(zohara.next(), Some(Event::Refused(2, Error::new(Kind::Denied, "no"))));
         assert_eq!(zohara.next(), Some(Event::Down(Touch { control: "a".into(), touch: 0, x: 1.5, y: -2.0 })));
         assert_eq!(zohara.next(), None);
+        assert_eq!(zohara.next_within(Duration::from_secs(9)), None);
         zohara.press("W").unwrap();
         zohara.release_all().unwrap();
         let sent = String::from_utf8(out).unwrap();

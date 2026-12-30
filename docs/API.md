@@ -78,11 +78,35 @@ everything between them reaches the program below, and it never gets the keyboar
 | `id` | 1 to 32 characters | Comes back in events. Each only once |
 | `x`, `y` | 0 to 1 | Where the middle is, as a part of the screen. A control is moved to be wholly on it |
 | `w`, `h` | 24 to 400 | Size, in the desktop's own units |
-| `shape` | `circle`, `box` | `box` has round corners. Left out: `box` |
+| `shape` | see below | Left out: `box` |
 | `label` | up to 12 characters | |
-| `icon` | `up`, `down`, `left`, `right`, `move`, `menu`, `close` | Instead of the label |
+| `icon` | a name | Instead of the label. Over 300, see below |
 | `look` | `plain`, `pressed`, `marked`, `warning` | Left out: `plain` |
 | `opacity` | 0.2 to 1 | Left out: 0.6 |
+| `style` * | `dark`, `solid`, `outline`, `raised` | Left out: `dark` |
+| `color` * | `white`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple`, `pink`, `brown` | |
+| `parts` * | up to 4 of `{"label": "PgUp"}` (5 characters) or `{"icon": "up"}` | What stands on the places of a shape that has several, in the order up, left, down, right |
+| `at` * | two numbers from -1 to 1 | Where the part that moves is: to the right, and down |
+
+| Shape | | Places | `at` |
+| --- | --- | --- | --- |
+| `circle`, `box` | `box` has round corners | | |
+| `pill`, `diamond`, `hexagon`, `octagon`, `shield`, `trigger-left`, `trigger-right`, `pedal` * | Buttons | | |
+| `switch` * | | | On when the first number is above 0 |
+| `stick`, `gate` * | A knob on a plate; `gate` shows four ways | 4 | The knob |
+| `cross`, `four` * | The cross and the four buttons of a gamepad | 4 | Which one is down |
+| `row` * | Next to each other | up to 4 | With the look `pressed`, which one is down |
+| `rocker` * | One above the other | 2 | Which one is down |
+| `slider` * | Along its longer side | 2 | The knob |
+| `wheel` * | | 2 | How far it is turned |
+
+An extension draws none of this itself, and moves nothing by itself: it says where the finger has the knob, with a new `show`. A shape takes touches where you see it,
+so between the arms of a cross a touch belongs to the program below.
+
+What has a * is new in version 0.2 of the package `zohara-extensions`, and an older one refuses it. A package that uses it depends on `zohara-extensions>=0.2.0`.
+
+**Icons** are named in [`icons.txt`](../crates/protocol/src/icons.txt), in groups. They are [Tabler Icons](https://github.com/tabler/tabler-icons)
+([MIT](../crates/protocol/src/icons-license.txt)); `scripts/icons.py` adds more. There are no locks, passwords, bank cards or signs of companies among them, on purpose.
 
 At most 64 controls, and together at most 40% of the screen, so that nobody can be locked out of their own computer.
 

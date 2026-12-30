@@ -1,15 +1,20 @@
-//! What a touch does. Touches go in; keys and controls to show come out, so that all of it can be tested without a screen.
+//! What a touch does. Touches go in; keys and controls to show come out, so that all of it can be tested without a screen or a clock.
 
 use std::collections::BTreeMap;
 
-use zohara_extension::{Control, Icon, Look, Touch};
+use zohara_extension::{Color, Control, Icon, Look, Part, Style, Touch, icons};
 
-use crate::layout::{Does, Item, LARGE, Layout, MOST, SMALL, arrows, wasd};
+use crate::kinds::{Kind, Way, pressed};
+use crate::layout::{Item, LARGE, Layout, MOST, SMALL};
 
 /// A finger that moves less than this has tapped.
 const TAP: f64 = 10.0;
-/// How far from the middle of a stick it begins to count, as a part of its size.
-const REST: f64 = 0.12;
+/// How far a swipe is.
+const SWIPE: f64 = 36.0;
+/// How many ticks a key is down that is only pressed for a moment.
+const MOMENT: u32 = 2;
+/// The part of the screen that a person's controls may cover. Zohara allows a little more, and the buttons at the top need some.
+const COVER: f64 = 0.33;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Do {
@@ -28,16 +33,29 @@ enum Page {
     Play,
     /// Controls can be moved; the one that was tapped last can be changed.
     Edit(Option<usize>),
-    /// Which key a control presses.
-    Choose(usize),
+    /// Which kind it is to be, or a new one.
+    Kinds(Option<usize>),
+    /// Which key it presses: for which of its places, and whether these are the rarer keys.
+    Keys(usize, usize, bool),
+    /// Which picture is on it, from which group.
+    Icons(usize, usize),
+    /// Its style and colour, and what it does with its keys.
+    Looks(usize),
 }
 
 /// What a finger is doing.
 #[derive(Debug, Clone, PartialEq)]
 enum Finger {
+    /// `on` goes up and down with the ticks for a button that repeats.
     Holds {
         item: usize,
         keys: Vec<String>,
+        on: bool,
+    },
+    /// On a swipe pad, and where the last swipe ended.
+    Swipes {
+        item: usize,
+        from: (f64, f64),
     },
     Drags {
         item: usize,
@@ -52,47 +70,152 @@ pub struct App {
     pub layout: Layout,
     page: Page,
     fingers: BTreeMap<u32, Finger>,
+    /// The keys of controls that keep them down without a finger.
+    stays: BTreeMap<usize, Vec<String>>,
+    /// Keys that are down for a moment, and for how many more ticks.
+    moments: Vec<(Vec<String>, u32)>,
+    /// Where the moving part of a control is.
+    knobs: BTreeMap<usize, (f64, f64)>,
+    /// The keys that are down, in the order they went down.
+    down: Vec<String>,
     screen: (f64, f64),
     may_press: bool,
 }
 
-/// The rows of the page for choosing a key.
-const ROWS: [&[&str]; 6] = [
-    &["Escape", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"],
+/// The rows of the two pages for choosing a key.
+const USUAL: [&[&str]; 5] = [
     &["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "Backspace"],
     &["Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
     &["Shift", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Enter"],
     &["Ctrl", "Z", "X", "C", "V", "B", "N", "M", ",", ".", "Up"],
-    &["Alt", "Space", "Left", "Down", "Right"],
+    &["Alt", "Escape", "Space", "Left", "Down", "Right"],
+];
+const RARER: [&[&str]; 4] = [
+    &["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11"],
+    &["F12", "-", "=", "[", "]", ";", "'", "`", "\\", "/", "CapsLock"],
+    &["Insert", "Delete", "Home", "End", "PageUp", "PageDown"],
+    &["Shift", "Ctrl", "Alt"],
 ];
 
-/// What stands on a control for a key.
-fn face(control: Control, key: &str) -> Control {
+const STYLES: [(Style, &str); 4] =
+    [(Style::Dark, "Dark"), (Style::Solid, "Solid"), (Style::Outline, "Outline"), (Style::Raised, "Raised")];
+
+const COLORS: [(Option<Color>, &str); 11] = [
+    (None, "none"),
+    (Some(Color::White), "white"),
+    (Some(Color::Red), "red"),
+    (Some(Color::Orange), "orange"),
+    (Some(Color::Yellow), "yellow"),
+    (Some(Color::Green), "green"),
+    (Some(Color::Teal), "teal"),
+    (Some(Color::Blue), "blue"),
+    (Some(Color::Purple), "purple"),
+    (Some(Color::Pink), "pink"),
+    (Some(Color::Brown), "brown"),
+];
+
+/// A key in few letters.
+fn short(key: &str) -> &str {
     match key {
-        "Up" => control.icon(Icon::Up),
-        "Down" => control.icon(Icon::Down),
-        "Left" => control.icon(Icon::Left),
-        "Right" => control.icon(Icon::Right),
-        "Escape" => control.label("Esc"),
-        "Backspace" => control.label("Bksp"),
-        other => control.label(other),
+        "Escape" => "Esc",
+        "Backspace" => "Bksp",
+        "CapsLock" => "Caps",
+        "Insert" => "Ins",
+        "Delete" => "Del",
+        "PageUp" => "PgUp",
+        "PageDown" => "PgDn",
+        other => other,
     }
 }
 
-/// The keys of a stick that is held this far from its middle. Between two directions, both.
-fn directions(keys: &[String; 4], size: f64, x: f64, y: f64) -> Vec<String> {
-    if x.hypot(y) < size * REST {
-        return Vec::new();
+fn arrow(key: &str) -> Option<Icon> {
+    match key {
+        "Up" => Some(Icon::UP),
+        "Down" => Some(Icon::DOWN),
+        "Left" => Some(Icon::LEFT),
+        "Right" => Some(Icon::RIGHT),
+        _ => None,
     }
-    // eight equal parts: a direction counts until 67.5 degrees away from it
-    let far = x.hypot(y) * 0.3827;
-    let hits = [y < -far, x < -far, y > far, x > far];
-    keys.iter().zip(hits).filter(|(_, hit)| *hit).map(|(key, _)| key.clone()).collect()
+}
+
+/// What stands on a control for a key.
+fn face(control: Control, key: &str) -> Control {
+    match arrow(key) {
+        Some(icon) => control.icon(icon),
+        None => control.label(short(key)),
+    }
+}
+
+/// How a control looks when nobody touches it.
+fn picture(id: &str, item: &Item, (w, h): (f64, f64)) -> Control {
+    let mut c = Control::square(id, item.x, item.y, w, h).shape(item.kind.shape()).style(item.style, item.color);
+    let keys = item.keys.iter();
+    let known = ["W,A,S,D", "Up,Left,Down,Right"].contains(&item.keys.join(",").as_str());
+    match item.kind {
+        // these show their directions themselves
+        Kind::Stick | Kind::FourWays | Kind::Wheel => {}
+        Kind::Cross if known => {}
+        Kind::Swipe => c = c.icon(Icon::MOVE),
+        k if !k.places().is_empty() => {
+            c.parts = keys.map(|k| arrow(k).map_or_else(|| Part::Label(short(k).into()), Part::Icon)).collect();
+        }
+        _ if item.keys.len() == 1 => c = face(c, &item.keys[0]),
+        _ => {
+            let all: Vec<String> = keys.map(|k| short(k).chars().take(4).collect()).collect();
+            c = c.label(&all.join("+").chars().take(12).collect::<String>());
+        }
+    }
+    if let Some(icon) = item.icon.as_deref().and_then(Icon::named).filter(|_| item.kind.has_icon()) {
+        c = c.icon(icon);
+    }
+    if item.kind == Kind::Switch { c.at(-1.0, 0.0) } else { c }
+}
+
+/// Places things in rows between the top buttons and the bottom of the screen.
+struct Grid {
+    screen: (f64, f64),
+    across: usize,
+    cell: (f64, f64),
+    top: f64,
+}
+
+impl Grid {
+    /// Where the middle of the cell is, as a part of the screen.
+    fn at(&self, n: usize) -> (f64, f64) {
+        let (column, row) = ((n % self.across) as f64, (n / self.across) as f64);
+        let x = 0.5 + (column - (self.across as f64 - 1.0) / 2.0) * self.cell.0 / self.screen.0;
+        (x.clamp(0.0, 1.0), ((self.top + (row + 0.5) * self.cell.1) / self.screen.1).clamp(0.0, 1.0))
+    }
+}
+
+/// Buttons next to each other around the middle: id, label, width and look.
+fn bar(screen: (f64, f64), y: f64, buttons: &[(&str, &str, f64, Look)]) -> Vec<Control> {
+    const GAP: f64 = 8.0;
+    let all: f64 = buttons.iter().map(|b| b.2 + GAP).sum::<f64>() - GAP;
+    let shrink = ((screen.0 - 16.0) / all).min(1.0);
+    let mut x = (screen.0 - all * shrink) / 2.0;
+    let mut one = |(id, label, w, look): &(&str, &str, f64, Look)| {
+        let w = w * shrink;
+        let c = Control::square(id, (x + w / 2.0) / screen.0, y / screen.1, w, 38.0);
+        x += w + GAP * shrink;
+        c.label(label).look(*look).opacity(0.9)
+    };
+    buttons.iter().map(&mut one).collect()
 }
 
 impl App {
     pub fn new(layout: Layout) -> Self {
-        Self { layout, page: Page::Play, fingers: BTreeMap::new(), screen: (1280.0, 720.0), may_press: false }
+        Self {
+            layout,
+            page: Page::Play,
+            fingers: BTreeMap::new(),
+            stays: BTreeMap::new(),
+            moments: Vec::new(),
+            knobs: BTreeMap::new(),
+            down: Vec::new(),
+            screen: (1280.0, 720.0),
+            may_press: false,
+        }
     }
 
     pub fn screen(&mut self, w: f64, h: f64) -> Vec<Do> {
@@ -102,88 +225,236 @@ impl App {
 
     /// Whether Settings lets it press keys, and this desktop can.
     pub fn may_press(&mut self, may: bool) -> Vec<Do> {
+        if !may {
+            // Zohara has let go of all of them already
+            self.down.clear();
+            self.stays.clear();
+            self.moments.clear();
+        }
         self.may_press = may;
         vec![Do::Draw]
     }
 
-    /// Every control on the screen now.
-    pub fn controls(&self) -> Vec<Control> {
-        let mut all = Vec::new();
-        let bar = |id: &str, n: f64, w: f64| Control::square(id, 0.5 + n / self.screen.0, 0.04, w, 40.0).opacity(0.5);
-        match self.page {
-            Page::Hidden => all.push(bar("menu", 0.0, 48.0).icon(Icon::Menu).opacity(0.3)),
-            Page::Play => {
-                all.extend(self.items(|_| Look::Plain));
-                all.push(bar("menu", -40.0, 48.0).icon(Icon::Menu).opacity(0.3));
-                if self.may_press {
-                    all.push(bar("edit", 26.0, 72.0).label("Edit").opacity(0.3));
-                } else {
-                    all.push(bar("edit", 46.0, 112.0).label("Keys are off").look(Look::Warning));
-                }
-            }
-            Page::Edit(chosen) => {
-                all.extend(self.items(|n| if chosen == Some(n) { Look::Marked } else { Look::Plain }));
-                all.push(bar("done", 0.0, 76.0).label("Done").look(Look::Pressed).opacity(0.9));
-                if self.layout.items.len() < MOST {
-                    all.push(bar("add", -92.0, 92.0).label("Add key"));
-                    all.push(bar("add-stick", -194.0, 100.0).label("Add stick"));
-                }
-                if chosen.is_some() {
-                    all.push(bar("key", 88.0, 84.0).label("Change").look(Look::Marked));
-                    all.push(bar("smaller", 158.0, 44.0).label("-").look(Look::Marked));
-                    all.push(bar("larger", 208.0, 44.0).label("+").look(Look::Marked));
-                    all.push(bar("remove", 280.0, 88.0).label("Remove").look(Look::Warning));
-                }
-            }
-            Page::Choose(n) => all.extend(self.choices(n)),
-        }
-        all
+    /// How large the controls are, as a part of their size: all of it, but on a screen that has no room for them.
+    fn scale(&self) -> f64 {
+        let covered: f64 = self.layout.items.iter().map(Item::form).map(|(w, h)| w * h).sum();
+        (self.screen.0 * self.screen.1 * COVER / covered.max(1.0)).sqrt().min(1.0)
     }
 
-    fn items(&self, look: impl Fn(usize) -> Look) -> Vec<Control> {
-        let held = |n: usize| self.fingers.values().any(|f| matches!(f, Finger::Holds { item, .. } if *item == n));
-        let one = |(n, item): (usize, &Item)| {
-            let c = Control::circle(&format!("item-{n}"), item.x, item.y, item.size)
-                .opacity(self.layout.opacity)
-                .look(if held(n) { Look::Pressed } else { look(n) });
-            match &item.does {
-                Does::Keys(keys) if keys.len() == 1 => face(c, &keys[0]),
-                Does::Keys(keys) => {
-                    let short: Vec<String> = keys.iter().map(|k| k.chars().take(4).collect()).collect();
-                    c.label(&short.join("+").chars().take(12).collect::<String>())
-                }
-                Does::Stick(_) => c.icon(Icon::Move),
+    fn form(&self, item: &Item) -> (f64, f64) {
+        let ((w, h), scale) = (item.form(), self.scale());
+        ((w * scale).max(24.0), (h * scale).max(24.0))
+    }
+
+    /// Every control on the screen now.
+    pub fn controls(&self) -> Vec<Control> {
+        let small = |id: &str, n: f64, w: f64| Control::square(id, 0.5 + n / self.screen.0, 0.04, w, 40.0).opacity(0.3);
+        match self.page {
+            Page::Hidden => vec![small("menu", 0.0, 48.0).icon(Icon::MENU)],
+            Page::Play => {
+                let mut all = self.items(None);
+                all.push(small("menu", -40.0, 48.0).icon(Icon::MENU));
+                all.push(if self.may_press {
+                    small("edit", 26.0, 72.0).label("Edit")
+                } else {
+                    small("edit", 46.0, 112.0).label("Keys are off").look(Look::Warning).opacity(0.5)
+                });
+                all
             }
+            Page::Edit(chosen) => self.edit(chosen),
+            Page::Kinds(which) => self.kinds(which),
+            Page::Keys(n, place, rarer) => self.keys(n, place, rarer),
+            Page::Icons(n, group) => self.icons(n, group),
+            Page::Looks(n) => self.looks(n),
+        }
+    }
+
+    fn items(&self, marked: Option<usize>) -> Vec<Control> {
+        let touched = |n: usize| {
+            self.fingers.values().any(|f| match f {
+                Finger::Holds { item, .. } | Finger::Swipes { item, .. } => *item == n,
+                _ => false,
+            })
+        };
+        let one = |(n, item): (usize, &Item)| {
+            let mut c = picture(&format!("item-{n}"), item, self.form(item)).opacity(self.layout.opacity);
+            let stays = self.stays.contains_key(&n);
+            if item.kind == Kind::Switch {
+                c.at.0 = if stays { 1.0 } else { -1.0 };
+            }
+            if let Some(at) = self.knobs.get(&n) {
+                c.at = *at;
+            }
+            // what has a part that moves shows a touch with that
+            let whole = item.kind.places().is_empty() && item.kind != Kind::Switch;
+            c.look = if marked == Some(n) {
+                Look::Marked
+            } else if (whole && (stays || touched(n))) || (item.kind == Kind::KeyRow && touched(n)) {
+                Look::Pressed
+            } else {
+                Look::Plain
+            };
+            c
         };
         self.layout.items.iter().enumerate().map(one).collect()
     }
 
-    fn choices(&self, n: usize) -> Vec<Control> {
-        let Some(item) = self.layout.items.get(n) else { return Vec::new() };
-        let mut all =
-            vec![Control::square("back", 0.5, 0.06, 90.0, 40.0).label("Back").look(Look::Pressed).opacity(0.9)];
-        if let Does::Stick(keys) = &item.does {
-            for (id, label, x, these) in [("wasd", "W A S D", 0.38, wasd()), ("arrows", "Arrow keys", 0.62, arrows())] {
-                let look = if *keys == these { Look::Marked } else { Look::Plain };
-                all.push(Control::square(id, x, 0.5, 180.0, 72.0).label(label).look(look).opacity(0.9));
-            }
-            return all;
+    fn edit(&self, chosen: Option<usize>) -> Vec<Control> {
+        let mut all = self.items(chosen);
+        let room = self.layout.items.len() < MOST;
+        let first = [("add", "Add", 72.0, Look::Plain), ("done", "Done", 76.0, Look::Pressed)];
+        all.extend(bar(self.screen, 27.0, if room { &first } else { &first[1..] }));
+        let Some(item) = chosen.and_then(|n| self.layout.items.get(n)) else { return all };
+        let mut more = vec![("kind", "Kind", 70.0, Look::Marked), ("key", "Keys", 70.0, Look::Marked)];
+        if item.kind.has_icon() {
+            more.push(("icon", "Icon", 70.0, Look::Marked));
         }
-        let Does::Keys(chosen) = &item.does else { return all };
+        more.extend([
+            ("look", "Look", 70.0, Look::Marked),
+            ("smaller", "-", 44.0, Look::Marked),
+            ("larger", "+", 44.0, Look::Marked),
+            ("remove", "Remove", 88.0, Look::Warning),
+        ]);
+        all.extend(bar(self.screen, 73.0, &more));
+        all
+    }
+
+    fn kinds(&self, which: Option<usize>) -> Vec<Control> {
+        let now = which.and_then(|n| self.layout.items.get(n)).map(|i| i.kind);
+        let mut all = bar(self.screen, 27.0, &[("back", "Back", 90.0, Look::Pressed)]);
+        let top = 54.0;
+        let cell = (((self.screen.0 - 16.0) / 6.0).min(150.0), ((self.screen.1 - top - 8.0) / 4.0).min(140.0));
+        let grid = Grid { screen: self.screen, across: 6, cell, top };
+        // the name under the picture
+        const NAME: f64 = 24.0;
+        let room = ((cell.0 - 16.0).min(96.0), (cell.1 - NAME - 14.0).min(72.0));
+        for (n, (kind, name)) in Kind::ALL.iter().enumerate() {
+            let (x, y) = grid.at(n);
+            let (w, h) = kind.form();
+            let size = (room.0 / w).min(room.1 / h);
+            let up = (NAME / 2.0 + 2.0) / self.screen.1;
+            let mut item = Item { x, y: y - up, ..Item::new(*kind) };
+            if kind.places().is_empty() {
+                item.icon = Some("hand-finger".into());
+            }
+            let form = ((w * size).max(24.0), (h * size).max(24.0));
+            let look = if now == Some(*kind) { Look::Marked } else { Look::Plain };
+            all.push(picture(&format!("kind {name}"), &item, form).look(look).opacity(0.9));
+            let under = y + (room.1 / 2.0 + 2.0) / self.screen.1;
+            let label = Control::square(&format!("name {name}"), x, under, (cell.0 - 12.0).min(104.0), NAME);
+            all.push(label.label(name).look(look).opacity(0.9));
+        }
+        all
+    }
+
+    fn keys(&self, n: usize, place: usize, rarer: bool) -> Vec<Control> {
+        let Some(item) = self.layout.items.get(n) else { return Vec::new() };
+        let places = item.kind.places();
+        let other = if rarer { "Usual keys" } else { "More keys" };
+        let mut top = vec![("back", "Back", 90.0, Look::Pressed), ("other", other, 104.0, Look::Plain)];
+        if places.len() == 4 && item.kind != Kind::KeyRow {
+            top.extend([("wasd", "W A S D", 92.0, Look::Plain), ("arrows", "Arrow keys", 104.0, Look::Plain)]);
+        }
+        let mut all = bar(self.screen, 27.0, &top);
+        // which place the next key is for, with the one it has
+        let names: Vec<(String, String)> = places
+            .iter()
+            .zip(&item.keys)
+            .enumerate()
+            .map(|(n, (place, key))| (format!("place {n}"), format!("{place}: {}", short(key))))
+            .collect();
+        let look = |n| if n == place { Look::Marked } else { Look::Plain };
+        let row: Vec<_> =
+            names.iter().enumerate().map(|(n, (id, l))| (id.as_str(), l.as_str(), 118.0, look(n))).collect();
+        if !row.is_empty() {
+            all.extend(bar(self.screen, 73.0, &row));
+        }
+        let rows: &[&[&str]] = if rarer { &RARER } else { &USUAL };
         // as large as the screen has room for, but the size of a finger
-        let (across, down) = ((self.screen.0 / 14.5).clamp(28.0, 76.0), (self.screen.1 * 0.7 / 6.0).clamp(28.0, 60.0));
-        for (row, keys) in ROWS.iter().enumerate() {
+        let across = (self.screen.0 / 14.5).clamp(28.0, 76.0);
+        let down = (self.screen.1 * 0.55 / 5.0).clamp(28.0, 60.0);
+        let first = (self.screen.1 * 0.58).max(100.0 + down * 2.5);
+        for (row, keys) in rows.iter().enumerate() {
             for (column, key) in keys.iter().enumerate() {
                 let x = 0.5 + (column as f64 - 5.0) * across / self.screen.0;
-                let y = 0.55 + (row as f64 - 2.5) * down / self.screen.1;
-                let look = if chosen.iter().any(|c| c == key) { Look::Marked } else { Look::Plain };
+                let y = (first + (row as f64 - 2.0) * down) / self.screen.1;
+                let chosen = if places.is_empty() {
+                    item.keys.iter().any(|c| c == key)
+                } else {
+                    item.keys.get(place).is_some_and(|c| c == key)
+                };
                 let (w, h) = ((across - 6.0).max(24.0), (down - 6.0).max(24.0));
                 let c = Control::square(&format!("key {key}"), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), w, h);
-                all.push(face(c, key).look(look).opacity(0.9));
+                all.push(face(c, key).look(if chosen { Look::Marked } else { Look::Plain }).opacity(0.9));
             }
         }
-        // a layout with every key in it is more than Zohara lets a scene have
-        all.truncate(64);
+        all
+    }
+
+    fn icons(&self, n: usize, group: usize) -> Vec<Control> {
+        let Some(item) = self.layout.items.get(n) else { return Vec::new() };
+        let no = if item.icon.is_none() { Look::Marked } else { Look::Plain };
+        let mut all = bar(self.screen, 27.0, &[("back", "Back", 90.0, Look::Pressed), ("icon ", "No icon", 92.0, no)]);
+        let ids: Vec<String> = (0..icons::groups().len()).map(|n| format!("group {n}")).collect();
+        let tab = |(n, g): (usize, &'static icons::Group)| {
+            (ids[n].as_str(), g.name, 92.0, if n == group { Look::Marked } else { Look::Plain })
+        };
+        all.extend(bar(self.screen, 73.0, &icons::groups().iter().enumerate().map(tab).collect::<Vec<_>>()));
+        let top = 100.0;
+        let cell = ((self.screen.0 - 16.0) / 10.0).min((self.screen.1 - top - 8.0) / 4.0).min(92.0);
+        // all of them together may not cover too much
+        let size = (cell - 8.0).min((self.screen.0 * self.screen.1 * 0.27 / 40.0).sqrt()).max(24.0);
+        let top = top + ((self.screen.1 - top - 8.0 - cell * 4.0) / 2.0).max(0.0);
+        let grid = Grid { screen: self.screen, across: 10, cell: (cell, cell), top };
+        for (i, icon) in icons::groups()[group].icons.iter().enumerate() {
+            let (x, y) = grid.at(i);
+            let look = if item.icon.as_deref() == Some(icon.name()) { Look::Marked } else { Look::Plain };
+            let c = Control::square(&format!("icon {}", icon.name()), x, y, size, size);
+            all.push(c.icon(*icon).look(look).opacity(0.9));
+        }
+        all
+    }
+
+    fn looks(&self, n: usize) -> Vec<Control> {
+        let Some(item) = self.layout.items.get(n) else { return Vec::new() };
+        let (w, h) = self.screen;
+        let mut all = bar(
+            self.screen,
+            27.0,
+            &[
+                ("back", "Back", 90.0, Look::Pressed),
+                ("clearer", "Clearer", 90.0, Look::Plain),
+                ("stronger", "Stronger", 90.0, Look::Plain),
+            ],
+        );
+        let form = item.kind.form();
+        let size = (120.0_f64 / form.0).min(84.0 / form.1).min(96.0);
+        let across = ((w - 16.0) / 4.0).min(170.0);
+        for (i, (style, name)) in STYLES.iter().enumerate() {
+            let x = 0.5 + (i as f64 - 1.5) * across / w;
+            let one = Item { x, y: 0.30, style: *style, ..item.clone() };
+            all.push(
+                picture(&format!("style {name}"), &one, (form.0 * size, form.1 * size)).opacity(self.layout.opacity),
+            );
+            let look = if item.style == *style { Look::Marked } else { Look::Plain };
+            let under = 0.30 + (84.0 / 2.0 + 20.0) / h;
+            all.push(
+                Control::square(&format!("name {name}"), x, under, 100.0, 26.0).label(name).look(look).opacity(0.9),
+            );
+        }
+        let cell = ((w - 16.0) / COLORS.len() as f64).min(64.0);
+        for (i, (color, name)) in COLORS.iter().enumerate() {
+            let x = 0.5 + (i as f64 - (COLORS.len() as f64 - 1.0) / 2.0) * cell / w;
+            let c = Control::circle(&format!("color {name}"), x, 0.64, cell - 12.0);
+            let c = if color.is_some() { c.style(Style::Solid, *color) } else { c.icon(Icon::CLOSE) };
+            all.push(c.look(if item.color == *color { Look::Marked } else { Look::Plain }).opacity(0.9));
+        }
+        if item.kind.places().is_empty() && item.kind != Kind::Switch {
+            let look = |way| if item.way == way { Look::Marked } else { Look::Plain };
+            let ways = Way::ALL.map(|(way, name)| (format!("way {name}"), name, look(way)));
+            let row: Vec<_> = ways.iter().map(|(id, name, look)| (id.as_str(), *name, 112.0, *look)).collect();
+            all.extend(bar(self.screen, h * 0.82, &row));
+        }
         all
     }
 
@@ -196,8 +467,7 @@ impl App {
         };
         match self.page {
             Page::Play => {
-                self.fingers.insert(t.touch, Finger::Holds { item, keys: Vec::new() });
-                let mut what = self.hold(t);
+                let mut what = self.touched(item, t);
                 what.push(Do::Draw);
                 what
             }
@@ -211,59 +481,160 @@ impl App {
         }
     }
 
-    /// Makes the keys that a finger holds those that it should hold where it is now.
-    fn hold(&mut self, t: &Touch) -> Vec<Do> {
-        let Some(Finger::Holds { item, keys }) = self.fingers.get(&t.touch) else { return Vec::new() };
-        let (item, before) = (*item, keys.clone());
-        let now = match &self.layout.items[item].does {
-            Does::Keys(keys) => keys.clone(),
-            Does::Stick(keys) => directions(keys, self.layout.items[item].size, t.x, t.y),
-        };
-        if now == before {
+    /// A finger goes down on a control, to play.
+    fn touched(&mut self, n: usize, t: &Touch) -> Vec<Do> {
+        let item = &self.layout.items[n];
+        if item.kind == Kind::Swipe {
+            self.fingers.insert(t.touch, Finger::Swipes { item: n, from: (t.x, t.y) });
             return Vec::new();
         }
-        self.fingers.insert(t.touch, Finger::Holds { item, keys: now.clone() });
-        let mut what = self.let_go(before.iter().filter(|k| !now.contains(k)));
-        what.extend(now.iter().filter(|k| !before.contains(k)).cloned().map(Do::Press));
+        let all = if item.kind.places().is_empty() { item.keys.clone() } else { Vec::new() };
+        let (keys, way) = match item.way() {
+            _ if all.is_empty() => (Vec::new(), Way::Hold),
+            Way::Stays => {
+                if self.stays.remove(&n).is_none() {
+                    self.stays.insert(n, all);
+                }
+                (Vec::new(), Way::Stays)
+            }
+            Way::Once => {
+                self.moments.push((all, MOMENT));
+                (Vec::new(), Way::Once)
+            }
+            way => (all, way),
+        };
+        self.fingers.insert(t.touch, Finger::Holds { item: n, keys, on: true });
+        if way == Way::Hold {
+            self.hold(t);
+        }
+        self.settle()
+    }
+
+    /// Notes which keys the finger holds where it is now, and where it has the moving part of the control.
+    fn hold(&mut self, t: &Touch) {
+        let Some(Finger::Holds { item: n, .. }) = self.fingers.get(&t.touch) else { return };
+        let (n, item) = (*n, &self.layout.items[*n]);
+        if item.kind.places().is_empty() {
+            return;
+        }
+        let (w, h) = self.form(item);
+        let half = (w / 2.0, h / 2.0);
+        let hit: Vec<String> = pressed(item.kind, (t.x, t.y), half).into_iter().map(|i| item.keys[i].clone()).collect();
+        // in steps that can be seen: not every tremble of a finger is a new picture
+        let step = |v: f64| (v.clamp(-1.0, 1.0) * 16.0).round() / 16.0;
+        self.knobs.insert(n, (step(t.x / half.0), step(t.y / half.1)));
+        if item.kind == Kind::Throttle {
+            self.stays.insert(n, hit);
+        } else if let Some(Finger::Holds { keys, .. }) = self.fingers.get_mut(&t.touch) {
+            *keys = hit;
+        }
+    }
+
+    /// Presses and releases what is needed for the right keys to be down. Letting go goes backwards: Ctrl after C.
+    fn settle(&mut self) -> Vec<Do> {
+        let mut wanted: Vec<&String> = Vec::new();
+        for finger in self.fingers.values() {
+            if let Finger::Holds { keys, on: true, .. } = finger {
+                wanted.extend(keys);
+            }
+        }
+        wanted.extend(self.stays.values().flatten());
+        wanted.extend(self.moments.iter().flat_map(|(keys, _)| keys));
+        let mut what: Vec<Do> =
+            self.down.iter().rev().filter(|k| !wanted.contains(k)).cloned().map(Do::Release).collect();
+        let mut now: Vec<String> = self.down.iter().filter(|k| wanted.contains(k)).cloned().collect();
+        for key in wanted {
+            if !now.contains(key) {
+                now.push(key.clone());
+                what.push(Do::Press(key.clone()));
+            }
+        }
+        self.down = now;
         what
     }
 
-    /// Releases these, but for what another finger still holds. Letting go goes backwards: Ctrl after C.
-    fn let_go<'a>(&self, keys: impl DoubleEndedIterator<Item = &'a String>) -> Vec<Do> {
-        let held =
-            |key: &String| self.fingers.values().any(|f| matches!(f, Finger::Holds { keys, .. } if keys.contains(key)));
-        keys.rev().filter(|key| !held(key)).cloned().map(Do::Release).collect()
+    /// Whether something here goes by the clock now, and wants `tick`.
+    pub fn ticks(&self) -> bool {
+        !self.moments.is_empty() || self.fingers.values().any(|f| self.repeats(f))
+    }
+
+    fn repeats(&self, finger: &Finger) -> bool {
+        matches!(finger, Finger::Holds { item, keys, .. } if !keys.is_empty() && self.layout.items[*item].kind.places().is_empty()
+            && self.layout.items[*item].way() == Way::Repeats)
+    }
+
+    pub fn tick(&mut self) -> Vec<Do> {
+        for (_, left) in &mut self.moments {
+            *left -= 1;
+        }
+        self.moments.retain(|(_, left)| *left > 0);
+        let these: Vec<u32> = self.fingers.iter().filter(|(_, f)| self.repeats(f)).map(|(n, _)| *n).collect();
+        for n in these {
+            if let Some(Finger::Holds { on, .. }) = self.fingers.get_mut(&n) {
+                *on = !*on;
+            }
+        }
+        self.settle()
     }
 
     pub fn moved(&mut self, t: &Touch) -> Vec<Do> {
         let screen = self.screen;
-        match self.fingers.get_mut(&t.touch) {
+        match self.fingers.get(&t.touch).cloned() {
             Some(Finger::Drags { item, from, moved }) => {
-                *moved |= t.x.hypot(t.y) > TAP;
-                if !*moved {
+                if !moved && t.x.hypot(t.y) <= TAP {
                     return Vec::new();
                 }
-                let (item, from) = (*item, *from);
-                if let Some(i) = self.layout.items.get_mut(item) {
-                    // the whole of it stays on the screen
-                    let edge = (i.size / 2.0 / screen.0, i.size / 2.0 / screen.1);
-                    i.x = (from.0 + t.x / screen.0).clamp(edge.0.min(0.5), 1.0 - edge.0.min(0.5));
-                    i.y = (from.1 + t.y / screen.1).clamp(edge.1.min(0.5), 1.0 - edge.1.min(0.5));
-                }
+                self.fingers.insert(t.touch, Finger::Drags { item, from, moved: true });
+                let Some((w, h)) = self.layout.items.get(item).map(|i| self.form(i)) else { return Vec::new() };
+                let i = &mut self.layout.items[item];
+                // the whole of it stays on the screen
+                let edge = ((w / 2.0 / screen.0).min(0.5), (h / 2.0 / screen.1).min(0.5));
+                i.x = (from.0 + t.x / screen.0).clamp(edge.0, 1.0 - edge.0);
+                i.y = (from.1 + t.y / screen.1).clamp(edge.1, 1.0 - edge.1);
                 vec![Do::Draw]
             }
-            Some(Finger::Holds { .. }) => self.hold(t),
+            Some(Finger::Holds { item, .. }) => {
+                let before = self.knobs.get(&item).copied();
+                self.hold(t);
+                let mut what = self.settle();
+                if self.knobs.get(&item).copied() != before {
+                    what.push(Do::Draw);
+                }
+                what
+            }
+            Some(Finger::Swipes { item, from }) => {
+                let (x, y) = (t.x - from.0, t.y - from.1);
+                if x.hypot(y) < SWIPE {
+                    return Vec::new();
+                }
+                let way = if x.abs() > y.abs() {
+                    if x < 0.0 { 1 } else { 3 }
+                } else if y < 0.0 {
+                    0
+                } else {
+                    2
+                };
+                // the finger may go on: the next swipe begins where this one ended
+                self.fingers.insert(t.touch, Finger::Swipes { item, from: (t.x, t.y) });
+                self.moments.push((vec![self.layout.items[item].keys[way].clone()], MOMENT));
+                self.settle()
+            }
             _ => Vec::new(),
         }
     }
 
     pub fn up(&mut self, touch: u32) -> Vec<Do> {
         match self.fingers.remove(&touch) {
-            Some(Finger::Holds { keys, .. }) => {
-                let mut what = self.let_go(keys.iter());
+            Some(Finger::Holds { item, .. }) => {
+                // a throttle stays where it was put
+                if self.layout.items.get(item).is_some_and(|i| i.kind != Kind::Throttle) {
+                    self.knobs.remove(&item);
+                }
+                let mut what = self.settle();
                 what.push(Do::Draw);
                 what
             }
+            Some(Finger::Swipes { .. }) => vec![Do::Draw],
             Some(Finger::Drags { moved: true, .. }) => vec![Do::Keep],
             Some(Finger::Taps(what)) => self.tapped(&what),
             _ => Vec::new(),
@@ -281,29 +652,31 @@ impl App {
         }
     }
 
+    /// To another page. Nothing stays down.
     fn go(&mut self, page: Page) -> Vec<Do> {
-        let held: Vec<Finger> = std::mem::take(&mut self.fingers).into_values().collect();
-        let mut what = Vec::new();
-        for finger in held {
-            if let Finger::Holds { keys, .. } = finger {
-                what.extend(keys.into_iter().rev().map(Do::Release));
-            }
-        }
+        self.fingers.clear();
+        self.stays.clear();
+        self.moments.clear();
+        self.knobs.clear();
+        let mut what = self.settle();
         self.page = page;
         what.push(Do::Draw);
         what
     }
 
     fn tapped(&mut self, control: &str) -> Vec<Do> {
-        match (control, self.page.clone()) {
+        // the page about a control, for which there may be none any more
+        let (word, rest) = control.split_once(' ').unwrap_or((control, ""));
+        match (word, self.page.clone()) {
             ("menu", Page::Hidden) => self.go(Page::Play),
             ("menu", Page::Play) => self.go(Page::Hidden),
             ("edit", Page::Play) => self.go(Page::Edit(None)),
             ("done", Page::Edit(_)) => self.go(Page::Play),
-            ("add", Page::Edit(_)) => self.add(72.0, Does::Keys(vec!["F".into()])),
-            ("add-stick", Page::Edit(_)) => self.add(LARGE, Does::Stick(arrows())),
-            ("key", Page::Edit(Some(n))) => self.go(Page::Choose(n)),
-            ("back", Page::Choose(n)) => self.go(Page::Edit(Some(n))),
+            ("add", Page::Edit(_)) => self.go(Page::Kinds(None)),
+            ("kind", Page::Edit(Some(n))) => self.go(Page::Kinds(Some(n))),
+            ("key", Page::Edit(Some(n))) => self.go(Page::Keys(n, 0, false)),
+            ("icon", Page::Edit(Some(n))) => self.go(Page::Icons(n, 0)),
+            ("look", Page::Edit(Some(n))) => self.go(Page::Looks(n)),
             ("smaller", Page::Edit(Some(n))) => self.change(n, |i| i.size = (i.size - 12.0).max(SMALL)),
             ("larger", Page::Edit(Some(n))) => self.change(n, |i| i.size = (i.size + 12.0).min(LARGE)),
             ("remove", Page::Edit(Some(n))) if n < self.layout.items.len() => {
@@ -312,14 +685,70 @@ impl App {
                 what.push(Do::Keep);
                 what
             }
-            ("wasd", Page::Choose(n)) => self.change(n, |i| i.does = Does::Stick(wasd())),
-            ("arrows", Page::Choose(n)) => self.change(n, |i| i.does = Does::Stick(arrows())),
-            (_, Page::Choose(n)) => match control.strip_prefix("key ") {
-                Some(key) => self.change(n, |i| toggle(&mut i.does, key)),
+            ("back", Page::Kinds(which)) => self.go(Page::Edit(which)),
+            ("back", Page::Keys(n, ..) | Page::Icons(n, _) | Page::Looks(n)) => self.go(Page::Edit(Some(n))),
+
+            ("kind" | "name", Page::Kinds(which)) => {
+                let Some((kind, _)) = Kind::ALL.iter().find(|(_, name)| *name == rest) else { return Vec::new() };
+                let n = match which {
+                    Some(n) if n < self.layout.items.len() => {
+                        self.layout.items[n].become_a(*kind);
+                        n
+                    }
+                    _ if self.layout.items.len() < MOST => {
+                        self.layout.items.push(Item::new(*kind));
+                        self.layout.items.len() - 1
+                    }
+                    _ => return Vec::new(),
+                };
+                let mut what = self.go(Page::Edit(Some(n)));
+                what.push(Do::Keep);
+                what
+            }
+
+            ("other", Page::Keys(n, place, rarer)) => self.go(Page::Keys(n, place, !rarer)),
+            ("place", Page::Keys(n, _, rarer)) => match rest.parse() {
+                Ok(place) => self.go(Page::Keys(n, place, rarer)),
+                Err(_) => Vec::new(),
+            },
+            ("wasd", Page::Keys(n, ..)) => self.change(n, |i| i.keys = Kind::Stick.keys()),
+            ("arrows", Page::Keys(n, ..)) => self.change(n, |i| i.keys = Kind::Cross.keys()),
+            ("key", Page::Keys(n, place, _)) => self.change(n, |i| {
+                if i.kind.places().is_empty() {
+                    toggle(&mut i.keys, rest);
+                } else if let Some(key) = i.keys.get_mut(place) {
+                    *key = rest.into();
+                }
+            }),
+
+            ("group", Page::Icons(n, _)) => match rest.parse() {
+                Ok(group) if group < icons::groups().len() => self.go(Page::Icons(n, group)),
+                _ => Vec::new(),
+            },
+            ("icon", Page::Icons(n, _)) => self.change(n, |i| i.icon = Icon::named(rest).map(|i| i.name().into())),
+
+            ("style" | "name", Page::Looks(n)) => match STYLES.iter().find(|(_, name)| *name == rest) {
+                Some((style, _)) => self.change(n, |i| i.style = *style),
                 None => Vec::new(),
             },
+            ("color", Page::Looks(n)) => match COLORS.iter().find(|(_, name)| *name == rest) {
+                Some((color, _)) => self.change(n, |i| i.color = *color),
+                None => Vec::new(),
+            },
+            ("way", Page::Looks(n)) => match Way::ALL.iter().find(|(_, name)| *name == rest) {
+                Some((way, _)) => self.change(n, |i| i.way = *way),
+                None => Vec::new(),
+            },
+            ("clearer", Page::Looks(_)) => self.stronger(-0.1),
+            ("stronger", Page::Looks(_)) => self.stronger(0.1),
             _ => Vec::new(),
         }
+    }
+
+    /// All of the controls cover what is behind them more, or less.
+    fn stronger(&mut self, by: f64) -> Vec<Do> {
+        self.layout.opacity = (self.layout.opacity + by).clamp(0.2, 1.0);
+        vec![Do::Draw, Do::Keep]
     }
 
     fn change(&mut self, n: usize, how: impl FnOnce(&mut Item)) -> Vec<Do> {
@@ -329,20 +758,10 @@ impl App {
         }
         vec![Do::Draw, Do::Keep]
     }
-
-    fn add(&mut self, size: f64, does: Does) -> Vec<Do> {
-        if self.layout.items.len() >= MOST {
-            return Vec::new();
-        }
-        self.layout.items.push(Item { x: 0.5, y: 0.5, size, does });
-        self.page = Page::Edit(Some(self.layout.items.len() - 1));
-        vec![Do::Draw, Do::Keep]
-    }
 }
 
 /// Shift, Ctrl and Alt are added to the key or taken away; any other key takes the place of the one before.
-fn toggle(does: &mut Does, key: &str) {
-    let Does::Keys(keys) = does else { return };
+fn toggle(keys: &mut Vec<String>, key: &str) {
     let modifier = |k: &str| matches!(k, "Shift" | "Ctrl" | "Alt");
     if modifier(key) {
         if keys.iter().any(|k| k == key) {
@@ -363,6 +782,7 @@ fn toggle(does: &mut Does, key: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zohara_extension::Shape;
 
     fn at(control: &str, touch: u32, x: f64, y: f64) -> Touch {
         Touch { control: control.into(), touch, x, y }
@@ -376,23 +796,34 @@ mod tests {
         Do::Release(key.into())
     }
 
+    /// Only what happens to keys.
+    fn keys(what: Vec<Do>) -> Vec<Do> {
+        what.into_iter().filter(|d| matches!(d, Do::Press(_) | Do::Release(_))).collect()
+    }
+
     fn app() -> App {
         let mut app = App::new(Layout::default());
         app.may_press(true);
         app
     }
 
+    /// One whose second control is this.
+    fn with(kind: Kind, way: Way) -> App {
+        let mut app = app();
+        let at = &app.layout.items[1];
+        app.layout.items[1] = Item { x: at.x, y: at.y, way, ..Item::new(kind) };
+        app
+    }
+
+    #[track_caller]
     fn tap(app: &mut App, control: &str) -> Vec<Do> {
         assert!(app.controls().iter().any(|c| c.id == control), "{control} is not on the screen");
         app.down(&at(control, 0, 0.0, 0.0));
         app.up(0)
     }
 
-    fn keys_of(app: &App, n: usize) -> Vec<String> {
-        match &app.layout.items[n].does {
-            Does::Keys(keys) => keys.clone(),
-            Does::Stick(keys) => keys.to_vec(),
-        }
+    fn control(app: &App, id: &str) -> Control {
+        app.controls().into_iter().find(|c| c.id == id).unwrap()
     }
 
     #[test]
@@ -401,27 +832,31 @@ mod tests {
         assert_eq!(app.down(&at("item-1", 3, 0.0, 0.0)), [press("Space"), Do::Draw]);
         assert_eq!(app.controls()[1].look, Look::Pressed);
         assert_eq!(app.moved(&at("item-1", 3, 300.0, 0.0)), [], "sliding off does not matter");
+        assert!(!app.ticks());
         assert_eq!(app.up(3), [release("Space"), Do::Draw]);
         assert_eq!(app.controls()[1].look, Look::Plain);
     }
 
     #[test]
-    fn a_stick_goes_eight_ways() {
+    fn a_stick_goes_eight_ways_and_its_knob_follows() {
         let mut app = app();
         assert_eq!(app.down(&at("item-0", 0, 2.0, 2.0)), [Do::Draw], "the middle is rest");
-        assert_eq!(app.moved(&at("item-0", 0, 5.0, -60.0)), [press("W")]);
-        assert_eq!(app.moved(&at("item-0", 0, 45.0, -45.0)), [press("D")], "W is still held");
-        assert_eq!(app.moved(&at("item-0", 0, 60.0, 0.0)), [release("W")]);
-        assert_eq!(app.moved(&at("item-0", 0, -60.0, 0.0)), [release("D"), press("A")]);
-        assert_eq!(app.moved(&at("item-0", 0, 0.0, 0.0)), [release("A")]);
+        assert_eq!(keys(app.moved(&at("item-0", 0, 5.0, -60.0))), [press("W")]);
+        assert!(control(&app, "item-0").at.1 < -0.7);
+        assert_eq!(keys(app.moved(&at("item-0", 0, 45.0, -45.0))), [press("D")], "W is still held");
+        assert_eq!(app.moved(&at("item-0", 0, 45.1, -45.1)), [], "a tremble is no new picture");
+        assert_eq!(keys(app.moved(&at("item-0", 0, 60.0, 0.0))), [release("W")]);
+        assert_eq!(keys(app.moved(&at("item-0", 0, -60.0, 0.0))), [release("D"), press("A")]);
+        assert_eq!(keys(app.moved(&at("item-0", 0, 0.0, 0.0))), [release("A")]);
         app.moved(&at("item-0", 0, -45.0, 45.0));
         assert_eq!(app.cancel(0), [release("S"), release("A"), Do::Draw]);
+        assert_eq!(control(&app, "item-0").at, (0.0, 0.0));
     }
 
     #[test]
     fn two_fingers_and_the_same_key() {
         let mut app = app();
-        app.layout.items[2].does = Does::Keys(vec!["Space".into()]);
+        app.layout.items[2].keys = vec!["Space".into()];
         app.down(&at("item-1", 0, 0.0, 0.0));
         app.down(&at("item-2", 1, 0.0, 0.0));
         assert_eq!(app.up(0), [Do::Draw], "the other finger holds it");
@@ -431,10 +866,79 @@ mod tests {
     #[test]
     fn keys_together_go_up_backwards() {
         let mut app = app();
-        app.layout.items[1].does = Does::Keys(vec!["Ctrl".into(), "C".into()]);
+        app.layout.items[1].keys = vec!["Ctrl".into(), "C".into()];
         assert_eq!(app.down(&at("item-1", 0, 0.0, 0.0))[..2], [press("Ctrl"), press("C")]);
         assert_eq!(app.up(0)[..2], [release("C"), release("Ctrl")]);
         assert_eq!(app.controls()[1].label, "Ctrl+C");
+    }
+
+    #[test]
+    fn a_switch_stays_until_the_next_touch() {
+        let mut app = with(Kind::Switch, Way::Hold);
+        assert_eq!(control(&app, "item-1").at.0, -1.0);
+        assert_eq!(keys(tap(&mut app, "item-1")), []);
+        assert_eq!(control(&app, "item-1").at.0, 1.0);
+        assert_eq!(app.down, ["F"], "it is down without a finger");
+        assert_eq!(keys(app.down(&at("item-1", 0, 0.0, 0.0))), [release("F")]);
+        app.up(0);
+        // hiding the controls lets go of what stays, too
+        app.down(&at("item-1", 0, 0.0, 0.0));
+        app.up(0);
+        assert_eq!(keys(tap(&mut app, "menu")), [release("F")]);
+    }
+
+    #[test]
+    fn a_button_that_repeats_and_one_that_presses_once() {
+        let mut app = with(Kind::Hexagon, Way::Repeats);
+        assert_eq!(keys(app.down(&at("item-1", 0, 0.0, 0.0))), [press("F")]);
+        assert!(app.ticks());
+        assert_eq!(app.tick(), [release("F")]);
+        assert_eq!(app.tick(), [press("F")]);
+        assert_eq!(keys(app.up(0)), [release("F")]);
+        assert!(!app.ticks());
+
+        let mut app = with(Kind::Round, Way::Once);
+        assert_eq!(keys(app.down(&at("item-1", 0, 0.0, 0.0))), [press("F")]);
+        assert_eq!(app.tick(), []);
+        assert_eq!(app.tick(), [release("F")]);
+        assert!(!app.ticks(), "however long the finger is there");
+        assert_eq!(keys(app.up(0)), []);
+    }
+
+    #[test]
+    fn swipes() {
+        let mut app = with(Kind::Swipe, Way::Hold);
+        app.down(&at("item-1", 0, 10.0, 0.0));
+        assert_eq!(app.moved(&at("item-1", 0, 30.0, 0.0)), []);
+        assert_eq!(app.moved(&at("item-1", 0, 50.0, 5.0)), [press("Right")]);
+        assert_eq!((app.tick(), app.tick()), (vec![], vec![release("Right")]));
+        assert_eq!(app.moved(&at("item-1", 0, 50.0, -40.0)), [press("Up")], "without lifting");
+        app.up(0);
+        app.tick();
+        assert_eq!(app.tick(), [release("Up")], "also when the finger has gone");
+    }
+
+    #[test]
+    fn a_throttle_stays_where_it_is_put() {
+        let mut app = with(Kind::Throttle, Way::Hold);
+        assert_eq!(keys(app.down(&at("item-1", 0, 0.0, -80.0))), [press("W")]);
+        assert_eq!(keys(app.up(0)), []);
+        assert!(control(&app, "item-1").at.1 < -0.5);
+        assert_eq!(keys(app.down(&at("item-1", 0, 0.0, 0.0))), [release("W")]);
+        assert_eq!(keys(app.moved(&at("item-1", 0, 0.0, 90.0))), [press("S")]);
+    }
+
+    #[test]
+    fn the_other_kinds() {
+        let mut app = with(Kind::KeyRow, Way::Hold);
+        assert_eq!(keys(app.down(&at("item-1", 0, -100.0, 0.0))), [press("1")]);
+        assert_eq!(keys(app.moved(&at("item-1", 0, 100.0, 0.0))), [release("1"), press("4")]);
+        let mut app = with(Kind::Wheel, Way::Hold);
+        assert_eq!(keys(app.down(&at("item-1", 0, 60.0, 0.0))), [press("D")]);
+        assert!(control(&app, "item-1").at.0 > 0.7);
+        let mut app = with(Kind::FourButtons, Way::Hold);
+        assert_eq!(keys(app.down(&at("item-1", 0, 0.0, 50.0))), [press("Space")]);
+        assert_eq!(control(&app, "item-1").parts.len(), 4);
     }
 
     #[test]
@@ -446,24 +950,72 @@ mod tests {
         assert_eq!(app.up(0), []);
         assert_eq!(app.controls()[3].look, Look::Marked);
         tap(&mut app, "key");
-        assert_eq!(tap(&mut app, "key Q"), [Do::Draw, Do::Keep]);
-        assert_eq!(keys_of(&app, 3), ["Q"]);
-        tap(&mut app, "key Shift");
-        assert_eq!(keys_of(&app, 3), ["Shift", "Q"]);
-        tap(&mut app, "key 1");
-        assert_eq!(keys_of(&app, 3), ["Shift", "1"]);
-        tap(&mut app, "key Shift");
-        assert_eq!(keys_of(&app, 3), ["1"]);
+        let mut choose = |key: &str, now: &[&str]| {
+            assert_eq!(tap(&mut app, key), [Do::Draw, Do::Keep]);
+            assert_eq!(app.layout.items[3].keys, now);
+        };
+        choose("key Q", &["Q"]);
+        choose("key Shift", &["Shift", "Q"]);
+        choose("key 1", &["Shift", "1"]);
+        choose("key Shift", &["1"]);
+        tap(&mut app, "other");
+        tap(&mut app, "key F11");
         tap(&mut app, "back");
         tap(&mut app, "done");
-        assert_eq!(app.down(&at("item-3", 0, 0.0, 0.0))[0], press("1"));
+        assert_eq!(app.down(&at("item-3", 0, 0.0, 0.0))[0], press("F11"));
+    }
+
+    #[test]
+    fn each_way_of_a_stick_has_its_own_key() {
+        let mut app = app();
+        tap(&mut app, "edit");
+        tap(&mut app, "item-0");
+        tap(&mut app, "key");
+        assert_eq!(control(&app, "place 1").label, "Left: A");
+        tap(&mut app, "place 1");
+        tap(&mut app, "key Q");
+        assert_eq!(app.layout.items[0].keys, ["W", "Q", "S", "D"]);
+        tap(&mut app, "arrows");
+        assert_eq!(app.layout.items[0].keys, ["Up", "Left", "Down", "Right"]);
     }
 
     #[test]
     fn a_control_never_ends_up_without_a_key() {
-        let mut keys = Does::Keys(vec!["Shift".into()]);
+        let mut keys = vec!["Shift".to_string()];
         toggle(&mut keys, "Shift");
-        assert_eq!(keys, Does::Keys(vec!["Shift".into()]));
+        assert_eq!(keys, ["Shift"]);
+    }
+
+    #[test]
+    fn choosing_a_kind_an_icon_and_a_look() {
+        let mut app = app();
+        tap(&mut app, "edit");
+        tap(&mut app, "add");
+        assert!(tap(&mut app, "kind Hexagon").contains(&Do::Keep));
+        let n = app.layout.items.len() - 1;
+        let id = format!("item-{n}");
+        tap(&mut app, "icon");
+        tap(&mut app, "group 2");
+        tap(&mut app, "icon sword");
+        tap(&mut app, "back");
+        tap(&mut app, "look");
+        tap(&mut app, "style Raised");
+        tap(&mut app, "color red");
+        tap(&mut app, "way Repeats");
+        tap(&mut app, "back");
+        let c = control(&app, &id);
+        assert_eq!((c.shape, c.icon.unwrap().name()), (Shape::Hexagon, "sword"));
+        assert_eq!((c.style, c.color, app.layout.items[n].way), (Style::Raised, Some(Color::Red), Way::Repeats));
+        // another kind with the same key, and then one that needs others
+        app.layout.items[n].keys = vec!["Q".into()];
+        tap(&mut app, "kind");
+        tap(&mut app, "name Shield");
+        assert_eq!(app.layout.items[n].keys, ["Q"]);
+        tap(&mut app, "kind");
+        tap(&mut app, "kind Wheel");
+        assert_eq!(app.layout.items[n].keys, ["A", "D"]);
+        assert!(!app.controls().iter().any(|c| c.id == "icon"), "a wheel has no room for a picture");
+        assert_eq!(app.layout.items.len(), n + 1);
     }
 
     #[test]
@@ -479,17 +1031,13 @@ mod tests {
         assert!((moved.x - 0.56).abs() < 1e-9 && (moved.y - (1.0 - 34.0 / 500.0)).abs() < 1e-9, "{moved:?}");
         let before = app.layout.items.len();
         tap(&mut app, "add");
+        tap(&mut app, "kind Round");
         assert_eq!(app.layout.items.len(), before + 1);
         tap(&mut app, "larger");
         assert_eq!(app.layout.items[before].size, 84.0);
         tap(&mut app, "remove");
         assert_eq!(app.layout.items.len(), before);
         assert!(!app.controls().iter().any(|c| c.id == "remove"), "nothing is chosen any more");
-        tap(&mut app, "add-stick");
-        tap(&mut app, "key");
-        assert_eq!(keys_of(&app, before), arrows());
-        tap(&mut app, "wasd");
-        assert_eq!(keys_of(&app, before), wasd());
     }
 
     #[test]
@@ -506,37 +1054,79 @@ mod tests {
 
     #[test]
     fn it_says_when_keys_are_off() {
-        let mut app = app();
+        let mut app = with(Kind::Switch, Way::Hold);
+        tap(&mut app, "item-1");
         app.may_press(false);
         assert!(app.controls().iter().any(|c| c.label == "Keys are off"));
+        assert_eq!(control(&app, "item-1").at.0, -1.0, "it does not look as if it held something");
+        assert_eq!(keys(app.up(7)), []);
+    }
+
+    /// Every page is one that Zohara takes, and nothing on a page to choose from lies on something else there.
+    #[track_caller]
+    fn check(app: &App) {
+        let (w, h) = app.screen;
+        let json = serde_json::json!({ "controls": app.controls() });
+        let scene: zohara_extension::Scene = serde_json::from_value(json).unwrap();
+        assert_eq!(scene.check(Some((w, h))), Ok(()), "{w}x{h} {:?}", app.page);
+        if matches!(app.page, Page::Play | Page::Edit(_)) {
+            return;
+        }
+        let places: Vec<_> = scene.controls.iter().map(|c| (c.id.clone(), c.place((w, h)))).collect();
+        for (n, (one, a)) in places.iter().enumerate() {
+            for (other, b) in &places[..n] {
+                let apart = a.0 + a.2 <= b.0 + 0.5
+                    || b.0 + b.2 <= a.0 + 0.5
+                    || a.1 + a.3 <= b.1 + 0.5
+                    || b.1 + b.3 <= a.1 + 0.5;
+                assert!(apart, "{w}x{h} {:?}: {one} {a:?} and {other} {b:?}", app.page);
+            }
+        }
     }
 
     #[test]
     fn every_page_is_one_that_zohara_takes() {
-        // from a small phone-like screen to a large one
-        for (w, h) in [(800.0, 480.0), (1280.0, 720.0), (1366.0, 768.0), (3840.0, 2160.0)] {
+        // from a small phone-like screen to a large one, and one that stands
+        for (w, h) in [(800.0, 480.0), (1280.0, 720.0), (1366.0, 768.0), (3840.0, 2160.0), (800.0, 1280.0)] {
             let mut app = app();
             app.screen(w, h);
-            let check = |app: &App| {
-                let json = serde_json::json!({ "controls": app.controls() });
-                let scene: zohara_extension::Scene = serde_json::from_value(json).unwrap();
-                assert_eq!(scene.check(Some((w, h))), Ok(()), "{w}x{h} {:?}", app.page);
-            };
             check(&app);
             tap(&mut app, "edit");
-            app.down(&at("item-1", 0, 0.0, 0.0));
-            app.up(0);
+            tap(&mut app, "add");
             check(&app);
-            tap(&mut app, "key");
+            tap(&mut app, "back");
+            for (n, (kind, _)) in Kind::ALL.iter().enumerate() {
+                app.layout.items[1].become_a(*kind);
+                tap(&mut app, "item-1");
+                check(&app);
+                tap(&mut app, "key");
+                check(&app);
+                assert!(app.controls().iter().any(|c| c.id == "key Right"), "the last key is there");
+                tap(&mut app, "other");
+                check(&app);
+                tap(&mut app, "back");
+                tap(&mut app, "look");
+                check(&app);
+                tap(&mut app, "back");
+                if n < icons::groups().len() {
+                    app.go(Page::Icons(1, n));
+                    check(&app);
+                    app.go(Page::Edit(Some(1)));
+                }
+            }
+            // as many of the largest as there may be
+            app.layout.items = vec![Item { size: LARGE, ..Item::new(Kind::KeyRow) }; MOST];
             check(&app);
-            assert!(app.controls().iter().any(|c| c.id == "key Right"), "the last key is there");
+            app.go(Page::Edit(Some(0)));
+            check(&app);
         }
     }
 
     #[test]
     fn every_key_offered_can_be_pressed() {
-        for key in ROWS.iter().flat_map(|r| r.iter()).copied().map(String::from).chain(wasd()).chain(arrows()) {
-            assert!(zohara_extension::keys::code(&key).is_some(), "{key}");
+        for key in USUAL.iter().chain(&RARER).flat_map(|r| r.iter()) {
+            assert!(zohara_extension::keys::code(key).is_some(), "{key}");
+            assert!(short(key).chars().count() <= 5, "{key}");
         }
     }
 }

@@ -3,6 +3,9 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use zohara_extension::{Color, Icon, Style};
+
+use crate::kinds::{Kind, Way};
 
 pub const SMALL: f64 = 56.0;
 pub const LARGE: f64 = 150.0;
@@ -13,16 +16,54 @@ pub struct Item {
     pub x: f64,
     pub y: f64,
     pub size: f64,
-    pub does: Does,
+    #[serde(default)]
+    pub kind: Kind,
+    /// Those a button presses together, or one for each place of its kind.
+    pub keys: Vec<String>,
+    #[serde(default)]
+    pub way: Way,
+    /// In place of the name of the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub style: Style,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Does {
-    /// Presses these keys together.
-    Keys(Vec<String>),
-    /// A stick: up, left, down and right.
-    Stick([String; 4]),
+impl Item {
+    pub fn new(kind: Kind) -> Self {
+        let (keys, size) = (kind.keys(), kind.size());
+        Self { x: 0.5, y: 0.5, size, kind, keys, way: Way::Hold, icon: None, style: Style::default(), color: None }
+    }
+
+    /// Makes it another kind. Keys that still make sense stay.
+    pub fn become_a(&mut self, kind: Kind) {
+        if self.kind.places().len() != kind.places().len() {
+            self.keys = kind.keys();
+            self.size = kind.size();
+        }
+        self.kind = kind;
+    }
+
+    pub fn way(&self) -> Way {
+        if self.kind == Kind::Switch { Way::Stays } else { self.way }
+    }
+
+    /// Width and height.
+    pub fn form(&self) -> (f64, f64) {
+        let (w, h) = self.kind.form();
+        (w * self.size, h * self.size)
+    }
+
+    fn makes_sense(&self) -> bool {
+        let known = |key: &String| zohara_extension::keys::code(key).is_some();
+        let right = match self.kind.places().len() {
+            0 => (1..=4).contains(&self.keys.len()),
+            n => self.keys.len() == n,
+        };
+        right && self.keys.iter().all(known)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,20 +73,12 @@ pub struct Layout {
     pub opacity: f64,
 }
 
-pub fn wasd() -> [String; 4] {
-    ["W", "A", "S", "D"].map(String::from)
-}
-
-pub fn arrows() -> [String; 4] {
-    ["Up", "Left", "Down", "Right"].map(String::from)
-}
-
 impl Default for Layout {
     /// What most games with a keyboard need.
     fn default() -> Self {
-        let key = |x, y, size, key: &str| Item { x, y, size, does: Does::Keys(vec![key.into()]) };
+        let key = |x, y, size, key: &str| Item { x, y, size, keys: vec![key.into()], ..Item::new(Kind::Round) };
         let items = vec![
-            Item { x: 0.13, y: 0.74, size: LARGE, does: Does::Stick(wasd()) },
+            Item { x: 0.13, y: 0.74, ..Item::new(Kind::Stick) },
             key(0.93, 0.80, 88.0, "Space"),
             key(0.85, 0.88, 68.0, "Ctrl"),
             key(0.86, 0.68, 68.0, "E"),
@@ -80,14 +113,11 @@ impl Layout {
 
     /// Values out of bounds would make Zohara refuse all of the controls.
     fn repaired(mut self) -> Self {
-        let known = |key: &String| zohara_extension::keys::code(key).is_some();
-        self.items.retain(|i| match &i.does {
-            Does::Keys(keys) => !keys.is_empty() && keys.iter().all(known),
-            Does::Stick(keys) => keys.iter().all(known),
-        });
+        self.items.retain(Item::makes_sense);
         self.items.truncate(MOST);
         for i in &mut self.items {
             (i.x, i.y, i.size) = (i.x.clamp(0.0, 1.0), i.y.clamp(0.0, 1.0), i.size.clamp(SMALL, LARGE));
+            i.icon = i.icon.take().filter(|name| Icon::named(name).is_some());
         }
         self.opacity = self.opacity.clamp(0.2, 1.0);
         self
@@ -105,15 +135,18 @@ mod tests {
     fn a_file_comes_back_as_it_was_and_a_spoiled_one_does_no_harm() {
         let file = std::env::temp_dir().join(format!("zohara-layout-{}.json", std::process::id()));
         let mut layout = Layout::default();
-        layout.items[1].does = Does::Keys(vec!["Ctrl".into(), "C".into()]);
+        layout.items[1].keys = vec!["Ctrl".into(), "C".into()];
+        layout.items[2].become_a(Kind::Wheel);
+        (layout.items[3].icon, layout.items[3].color) = (Some("sword".into()), Some(Color::Red));
         layout.write(&file);
         assert_eq!(Layout::read(&file), layout);
         std::fs::write(&file, "{\"items\":[").unwrap();
         assert_eq!(Layout::read(&file), Layout::default());
         std::fs::write(
             &file,
-            r#"{"opacity":9,"items":[{"x":7,"y":0.5,"size":1,"does":{"keys":["W"]}},
-            {"x":0,"y":0,"size":60,"does":{"keys":["Super"]}}]}"#,
+            r#"{"opacity":9,"items":[{"x":7,"y":0.5,"size":1,"keys":["W"],"icon":"password"},
+            {"x":0,"y":0,"size":60,"keys":["Super"]},
+            {"x":0,"y":0,"size":60,"kind":"cross","keys":["W"]}]}"#,
         )
         .unwrap();
         let repaired = Layout::read(&file);

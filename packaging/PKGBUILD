@@ -2,11 +2,11 @@
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
 pkgname=(zohara-extensions zohara-extension-touch-controls)
-pkgver=${_PKGVER:-0.1.0}
+pkgver=${_PKGVER:-0.2.0}
 pkgrel=1
 arch=(x86_64)
 url="https://github.com/Zohaib8090/zohara-extensions"
-license=("LicenseRef-MIT-No-AI")
+license=("LicenseRef-MIT-No-AI" MIT)
 makedepends=(cargo libxkbcommon)
 options=(!debug)
 
@@ -23,14 +23,17 @@ package_zohara-extensions() {
   install -Dm644 data/api.json "$pkgdir/usr/share/zohara/extensions-api.json"
   install -Dm644 data/zohara-extensions.desktop -t "$pkgdir/usr/share/applications/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
 }
 
 package_zohara-extension-touch-controls() {
-  pkgdesc="Buttons and a stick on the touch screen that press the keys you choose"
-  depends=(zohara-extensions gcc-libs)
+  pkgdesc="Buttons, sticks and wheels on the touch screen that press the keys you choose"
+  # the shapes and icons it draws came with this version
+  depends=("zohara-extensions>=0.2.0" gcc-libs)
   cd "$startdir/.."
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.touch-controls"
   install -Dm755 target/release/touch-controls -t "$to/"
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
 }

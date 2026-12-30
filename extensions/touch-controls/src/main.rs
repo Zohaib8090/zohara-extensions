@@ -2,13 +2,18 @@
 //! that only know a keyboard. See its README for how it is used.
 
 mod app;
+mod kinds;
 mod layout;
 
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use app::{App, Do};
 use layout::Layout;
 use zohara_extension::{Access, Event, Extension};
+
+/// How often something that goes by the clock takes its turn: a button that repeats is down for one and up for one.
+const TICK: Duration = Duration::from_millis(40);
 
 fn main() -> zohara_extension::Result {
     // the one folder that is kept
@@ -16,8 +21,17 @@ fn main() -> zohara_extension::Result {
     let mut app = App::new(Layout::read(&file));
     let mut zohara = Extension::start();
     let mut may_show = false;
-    while let Some(event) = zohara.next() {
-        let what = match event {
+    let mut last = Instant::now();
+    loop {
+        let event = if app.ticks() {
+            zohara.next_within(TICK.saturating_sub(last.elapsed()))
+        } else {
+            let event = zohara.next();
+            last = Instant::now();
+            event
+        };
+        let Some(event) = event else { return Ok(()) };
+        let mut what = match event {
             Event::Access(all) => {
                 let is_allowed = |api: &str| all.get(api) == Some(&Access::Allowed);
                 may_show = is_allowed("overlay/1");
@@ -28,11 +42,17 @@ fn main() -> zohara_extension::Result {
             Event::Move(t) => app.moved(&t),
             Event::Up(t) => app.up(t.touch),
             Event::Cancel(touch) => app.cancel(touch),
+            Event::Quiet => Vec::new(),
             Event::Refused(_, why) => {
                 eprintln!("refused: {why}");
                 Vec::new()
             }
         };
+        // also while other fingers have much to say
+        if last.elapsed() >= TICK && app.ticks() {
+            last = Instant::now();
+            what.extend(app.tick());
+        }
         for one in what {
             match one {
                 Do::Press(key) => zohara.press(&key)?,
@@ -43,5 +63,4 @@ fn main() -> zohara_extension::Result {
             }
         }
     }
-    Ok(())
 }

@@ -21,7 +21,7 @@ What is left: a hole in the Linux kernel, a full disk or a busy processor ([not 
 
 | Could try to | What stops it |
 | --- | --- |
-| Copy a password window | Only simple shapes with short labels; it never gets the keyboard |
+| Copy a password window | Only simple shapes with short labels, and no icon of a lock, a password, a bank card or a company; it never gets the keyboard |
 | Cover the screen so that nothing else can be used | 40% at most, checked by the host |
 | Catch touches meant for a program | Only touches on a visible control are taken. An `opacity` under 0.2 is refused, so there are no invisible ones |
 | Learn what you type | It does not see keys, nor touches elsewhere |
@@ -39,6 +39,9 @@ This is the strongest one here. **Whoever can press keys can type a command into
 | Type on the lock screen | The lock screen is above every control, so there is no touch, and without a touch no key |
 | Leave a key stuck | The host remembers what is held and releases it |
 | Close the session or open a console | Super and the Ctrl+Alt combinations are refused |
+
+A key may stay down after the finger has lifted, as with a switch for running. The control shows it, and hiding the controls, turning the extension off or
+taking the permission back lets go.
 
 What stays possible: a dishonest extension can press other keys than its label says, a few with each touch.
 

@@ -30,7 +30,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
-use zohara_extension_protocol::overlay::{Control, Shape, Touch};
+use zohara_extension_protocol::overlay::{Control, Touch};
 
 use crate::draw;
 use crate::hub::Finger;
@@ -266,32 +266,29 @@ impl Screen {
 /// Whether a point is on a control: a circle has no corners.
 fn is_on(c: &Control, size: (f64, f64), (x, y): (f64, f64)) -> bool {
     let (left, top, w, h) = c.place(size);
-    let inside = x >= left && x <= left + w && y >= top && y <= top + h;
-    let round = || {
-        let (dx, dy) = ((x - left) / w * 2.0 - 1.0, (y - top) / h * 2.0 - 1.0);
-        dx * dx + dy * dy <= 1.0
-    };
-    inside && (c.shape == Shape::Box || round())
+    let (u, v) = ((x - left) / w * 2.0 - 1.0, (y - top) / h * 2.0 - 1.0);
+    v.abs() <= 1.0 && u.abs() <= c.shape.reach(v, (w, h))
 }
 
-/// The rectangles of the screen that a control takes touches in. A circle is made of flat strips.
+/// The rectangles of the screen that a control takes touches in. What is no box is made of flat strips.
 fn touchable(c: &Control, size: (f64, f64)) -> Vec<(i32, i32, i32, i32)> {
     const STRIP: f64 = 4.0;
     let (left, top, w, h) = c.place(size);
-    let whole =
-        |x: f64, y: f64, w: f64, h: f64| (x.round() as i32, y.round() as i32, w.round() as i32, h.ceil() as i32);
-    if c.shape == Shape::Box {
-        return vec![whole(left, top, w, h)];
-    }
     let strips = (h / STRIP).ceil() as usize;
-    (0..strips)
-        .map(|n| {
-            let y = n as f64 * STRIP;
-            let from_middle = ((y + STRIP / 2.0) / h * 2.0 - 1.0).clamp(-1.0, 1.0);
-            let half = (1.0 - from_middle * from_middle).sqrt() * w / 2.0;
-            whole(left + w / 2.0 - half, top + y, half * 2.0, STRIP.min(h - y))
-        })
-        .collect()
+    let mut all: Vec<(f64, f64, f64)> = Vec::new();
+    for n in 0..strips {
+        let y = n as f64 * STRIP;
+        let (half, tall) = (c.shape.reach((y + STRIP / 2.0) / h * 2.0 - 1.0, (w, h)), STRIP.min(h - y));
+        match all.last_mut() {
+            Some(last) if last.0 == half => last.2 += tall,
+            _ => all.push((half, y, tall)),
+        }
+    }
+    let whole = |(half, y, tall): (f64, f64, f64)| {
+        let x = left + w / 2.0 * (1.0 - half);
+        (x.round() as i32, (top + y).round() as i32, (w * half).round() as i32, tall.ceil() as i32)
+    };
+    all.into_iter().map(whole).collect()
 }
 
 impl CompositorHandler for Screen {

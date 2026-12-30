@@ -2,30 +2,98 @@
 
 use serde::{Deserialize, Serialize};
 
+pub use crate::icons::Icon;
+
 pub const MOST_CONTROLS: usize = 64;
 /// The most of the screen that controls may cover together.
 pub const MOST_COVERED: f64 = 0.4;
 const SIZE: std::ops::RangeInclusive<f64> = 24.0..=400.0;
 
+/// What a control is drawn as. All but the first two came with version 0.2 of Zohara Extensions.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Shape {
     Circle,
     #[default]
     Box,
+    /// Round at both ends.
+    Pill,
+    Diamond,
+    Hexagon,
+    Octagon,
+    Shield,
+    /// The shoulder buttons of a gamepad.
+    TriggerLeft,
+    TriggerRight,
+    /// Of a car.
+    Pedal,
+    /// A plate with a knob on it, which is where `at` says.
+    Stick,
+    /// The same, on a plate that shows four ways.
+    Gate,
+    /// The cross of a gamepad. `at` says which arm is down.
+    Cross,
+    /// Four round buttons: up, left, down and right.
+    Four,
+    /// Up to four places next to each other.
+    Row,
+    /// Two halves, one above the other.
+    Rocker,
+    /// A steering wheel, turned by the first number of `at`.
+    Wheel,
+    /// A knob on a rail along the longer side.
+    Slider,
+    /// A switch: over to the right when the first number of `at` is above 0.
+    Switch,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Icon {
-    Up,
-    Down,
-    Left,
-    Right,
-    Move,
-    Menu,
-    Close,
+impl Shape {
+    /// How far one of this size reaches to each side at a height from -1 (top) to 1, as a part of half its width. This is where it takes touches.
+    pub fn reach(self, v: f64, (w, h): (f64, f64)) -> f64 {
+        let v = v.clamp(-1.0, 1.0);
+        let round = (1.0 - v * v).sqrt();
+        match self {
+            Self::Circle | Self::Stick | Self::Wheel | Self::Four => round,
+            Self::Pill | Self::Slider | Self::Switch => {
+                let end = w.min(h) / 2.0;
+                let into = (v.abs() * h / 2.0 - (h / 2.0 - end)).max(0.0);
+                1.0 - (end - (end * end - into * into).max(0.0).sqrt()) / (w / 2.0)
+            }
+            Self::Diamond => 1.0 - v.abs(),
+            Self::Hexagon => 1.0 - v.abs() * 0.5,
+            Self::Octagon | Self::Gate => (1.0 + CUT - v.abs()).min(1.0),
+            Self::Shield => {
+                if v > 0.1 {
+                    1.0 - ((v - 0.1) / 0.9).powi(2)
+                } else {
+                    1.0
+                }
+            }
+            Self::Cross => {
+                if v.abs() <= ARM {
+                    1.0
+                } else {
+                    ARM
+                }
+            }
+            _ => 1.0,
+        }
+    }
+
+    /// How many places for `parts` it has.
+    pub fn places(self) -> usize {
+        match self {
+            Self::Cross | Self::Four | Self::Row | Self::Gate | Self::Stick => 4,
+            Self::Rocker | Self::Wheel | Self::Slider => 2,
+            _ => 0,
+        }
+    }
 }
+
+/// Half the thickness of a cross, as a part of half its width.
+pub const ARM: f64 = 0.36;
+/// How much of an edge of an octagon is left, as a part of half its width.
+pub const CUT: f64 = 0.4142;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -35,6 +103,44 @@ pub enum Look {
     Pressed,
     Marked,
     Warning,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Style {
+    /// Dark, with a thin edge.
+    #[default]
+    Dark,
+    /// All of it in its colour.
+    Solid,
+    /// Nearly clear, with a strong edge.
+    Outline,
+    /// Stands out, and goes down when it is pressed.
+    Raised,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Color {
+    White,
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Teal,
+    Blue,
+    Purple,
+    Pink,
+    Brown,
+}
+
+/// What stands on one place of a control that has several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Part {
+    /// Up to 5 characters.
+    Label(String),
+    Icon(Icon),
 }
 
 fn usual_opacity() -> f64 {
@@ -60,6 +166,21 @@ pub struct Control {
     pub look: Look,
     #[serde(default = "usual_opacity")]
     pub opacity: f64,
+    #[serde(default, skip_serializing_if = "is_usual")]
+    pub style: Style,
+    /// Left out: the colours of the desktop's own bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    /// What stands on the places of a shape that has several, in the order up, left, down, right.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Part>,
+    /// Where the part that moves is, to the right and down, each from -1 to 1.
+    #[serde(default, skip_serializing_if = "is_usual")]
+    pub at: (f64, f64),
+}
+
+fn is_usual<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 impl Control {
@@ -69,8 +190,22 @@ impl Control {
 
     /// A box with round corners.
     pub fn square(id: &str, x: f64, y: f64, w: f64, h: f64) -> Self {
-        let (shape, look) = (Shape::Box, Look::Plain);
-        Self { id: id.into(), x, y, w, h, shape, label: String::new(), icon: None, look, opacity: usual_opacity() }
+        Self {
+            id: id.into(),
+            x,
+            y,
+            w,
+            h,
+            shape: Shape::Box,
+            label: String::new(),
+            icon: None,
+            look: Look::Plain,
+            opacity: usual_opacity(),
+            style: Style::default(),
+            color: None,
+            parts: Vec::new(),
+            at: (0.0, 0.0),
+        }
     }
 
     pub fn label(mut self, label: &str) -> Self {
@@ -90,6 +225,26 @@ impl Control {
 
     pub fn opacity(mut self, opacity: f64) -> Self {
         self.opacity = opacity;
+        self
+    }
+
+    pub fn shape(mut self, shape: Shape) -> Self {
+        self.shape = shape;
+        self
+    }
+
+    pub fn style(mut self, style: Style, color: Option<Color>) -> Self {
+        (self.style, self.color) = (style, color);
+        self
+    }
+
+    pub fn parts(mut self, parts: Vec<Part>) -> Self {
+        self.parts = parts;
+        self
+    }
+
+    pub fn at(mut self, x: f64, y: f64) -> Self {
+        self.at = (x, y);
         self
     }
 
@@ -118,6 +273,16 @@ impl Control {
         }
         if self.label.chars().count() > 12 || self.label.chars().any(char::is_control) {
             return Err(format!("{id}: a label has up to 12 characters"));
+        }
+        if !(-1.0..=1.0).contains(&self.at.0) || !(-1.0..=1.0).contains(&self.at.1) {
+            return Err(format!("{id}: the numbers of at are from -1 to 1"));
+        }
+        if self.parts.len() > self.shape.places() {
+            return Err(format!("{id}: this shape has places for {} parts", self.shape.places()));
+        }
+        let wrong = |p: &Part| matches!(p, Part::Label(l) if l.chars().count() > 5 || l.chars().any(char::is_control));
+        if self.parts.iter().any(wrong) {
+            return Err(format!("{id}: the label of a part has up to 5 characters"));
         }
         Ok(())
     }
@@ -189,6 +354,13 @@ mod tests {
         assert!(change(|c| c.w = 4000.0).is_err());
         assert!(change(|c| c.label = "Type your password".into()).is_err());
         assert!(change(|c| c.id.clear()).is_err());
+        assert!(change(|c| c.at.1 = f64::NAN).is_err());
+        assert!(change(|c| c.parts = vec![Part::Icon(Icon::UP)]).is_err(), "a circle has no places");
+        let cross = |part: &str| {
+            Control::square("a", 0.5, 0.5, 90.0, 90.0).shape(Shape::Cross).parts(vec![Part::Label(part.into())])
+        };
+        assert!(scene(vec![cross("Shift")]).check(full_hd).is_ok());
+        assert!(scene(vec![cross("a whole line")]).check(full_hd).is_err());
         assert!(scene(vec![ok.clone(), ok.clone()]).check(full_hd).is_err(), "the same id twice");
         let many =
             |n: usize, size: f64| scene((0..n).map(|i| Control::circle(&i.to_string(), 0.5, 0.5, size)).collect());
@@ -196,6 +368,16 @@ mod tests {
         assert!(many(5, 400.0).check(full_hd).is_ok());
         assert!(many(6, 400.0).check(full_hd).is_err(), "more than 40% of the screen");
         assert!(many(5, 400.0).check(Some((1280.0, 720.0))).is_err());
+    }
+
+    #[test]
+    fn what_an_extension_from_before_sends_means_the_same() {
+        let old = r#"{"controls":[{"id":"a","x":0.5,"y":0.5,"w":80,"h":80,"shape":"circle","icon":"up","look":"marked","opacity":0.5}]}"#;
+        let new: Scene = serde_json::from_str(old).unwrap();
+        let same = Control::circle("a", 0.5, 0.5, 80.0).icon(Icon::UP).look(Look::Marked).opacity(0.5);
+        assert_eq!(new.controls, std::slice::from_ref(&same));
+        assert!(!serde_json::to_string(&same).unwrap().contains("style"), "and nothing new is said without need");
+        assert!(serde_json::from_str::<Scene>(&old.replace("up", "password")).is_err());
     }
 
     #[test]
