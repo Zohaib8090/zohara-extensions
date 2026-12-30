@@ -103,10 +103,14 @@ else
     echo "FAILED: no broken theme could be put there"; failed=1
 fi
 
-# the small floating keyboard and the split one: Shape is the third key of the last row
+# the small floating keyboard: Shape is the third key of the last row
 choose true os.zohara.keyboard-big-print
 bottom=$((top + 264))
-press 350 $bottom; picture 6-big-print-floating
+press 350 $bottom
+for folder in /usr/share/zohara/extensions/os.zohara.keyboard-*; do
+    name=${folder##*keyboard-}
+    choose true "${folder##*/}"; picture "$name-floating"
+done
 grep -q 'keyboard theme.s look' "$pictures/session.log" && { echo "FAILED: GTK did not understand a theme"; grep 'keyboard theme' "$pictures/session.log" | head; failed=1; }
 grep -iE 'panick' "$pictures/session.log" && failed=1
 exit $failed
