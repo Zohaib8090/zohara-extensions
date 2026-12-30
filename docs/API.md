@@ -38,6 +38,7 @@ up for it, or it becomes version 2. The tests in `crates/host/tests` say what ve
 | `virtual-keyboard` | `zwp_virtual_keyboard_v1` | Sway and others, and Zohara's own desktop, which gives it only to a program that it started itself. So on that desktop the host asks to be started: `extensions start` on the compositor's control socket |
 | `virtual-pointer` | `zwlr_virtual_pointer_v1` | The same as `virtual-keyboard` |
 | `kde-fake-input` | `org_kde_kwin_fake_input` | Plasma, for keys and the mouse |
+| `zohara-key-line` | A line that the compositor hands to the host when it starts it: a key went down or up, and whether it was Space, Enter or another | Zohara's own desktop |
 
 ## Lines
 
@@ -66,6 +67,9 @@ A line is 64 KB at most. Answers come in the order of the calls. An `id` is any 
 ```
 
 Each is `allowed`, `denied` or `unavailable`. When the pipe closes, the extension is to end; it is stopped a moment later anyway.
+
+`host/1.options` comes right after the first one, and again when the person changes something, if `extension.json` has [`options`](WRITE-ONE.md#options). It has all of
+them: `{"event":"host/1.options","with":{"sound":"wood","volume":60}}`. New in version 0.4 of the package `zohara-extensions`.
 
 ## `overlay/1`: controls on the screen
 
@@ -151,3 +155,29 @@ still held are released when the extension ends, crashes, is switched off, or lo
 - A click while the pointer is over one of the controls reaches that control and not the program below, and is ignored.
 - Plasma and Sway look for what is under the pointer only when no finger is on the screen. A click made while a finger is still down goes to the window that the pointer was
   over when the finger came down. Zohara's own desktop has no such limit.
+
+## `key-sounds/1`: a sound for each key
+
+Permission: `key-sounds`. The system plays sounds from the extension's folder when a key is pressed. New in version 0.4 of the package `zohara-extensions`. Only on Zohara's
+own desktop; elsewhere it is `unavailable`, and an extension that needs nothing else is not started there ([why](PERMISSIONS.md#key-sounds-play-a-sound-for-each-key)).
+
+**There is no event.** The extension says once what is to be heard, and learns nothing about any key, not even that one was pressed.
+
+- **`use`** puts these sounds in place of the ones before:
+
+```json
+{"volume": 0.6, "from": "both", "down": {"other": ["sounds/1.wav", "sounds/2.wav"], "space": ["sounds/space.wav"], "enter": []}, "up": {"other": ["sounds/up.wav"]}}
+```
+
+- **`stop`** ends them.
+
+| Field | | |
+| --- | --- | --- |
+| `volume` | 0 to 1 | As the ear takes it: 0.5 sounds about half as loud |
+| `from` | `both`, `screen`, `real` | Which keyboards: the one on the screen, a real one. Left out: `both` |
+| `down`, `up` | lists of files | When a key goes down, and when it comes up. `up` can be left out |
+
+Each has a list for `space`, for `enter` and for every `other` key; without one for Space or Enter, those sound like the others. One of the list is picked by chance, and not the same twice
+in a row. At most 64 files, each a WAV file with one channel, 16 bits and 48000 a second, two seconds at most, named from the extension's folder. One that cannot be read is left out, and the host's log says why.
+
+Keys that an extension presses itself make no sound.

@@ -57,6 +57,29 @@ What stays possible: a dishonest extension can press other keys than its label s
 
 What stays possible: a dishonest extension can click somewhere else than you meant while your finger is on its control.
 
+### `key-sounds`: play a sound for each key
+
+A program that hears every key is a keylogger, so here **the extension hears nothing at all**. It names its sounds, and the host plays them. What each side knows:
+
+| | Knows about a key press |
+| --- | --- |
+| The extension | Nothing, not even that there was one |
+| The host | That a key went down or up, whether it was Space, Enter or another, and whether it was on the screen. It keeps none of it, and has no word for more: [three letters](../crates/protocol/src/key_sounds.rs) |
+| The compositor | The key, as always. It stays there |
+
+| Could try to | What stops it |
+| --- | --- |
+| Learn what you type | It is told nothing, and has no sound system, no microphone and no network to find out |
+| Give every key its own sound, so that a recording tells them apart | There are lists for Space, Enter and all others, and chance picks from them |
+| Learn how long a password is, by ear | Nothing is said, so nothing sounds, on the lock screen, in the password dialog, and in every box that its program marks as a password or PIN |
+| Play files of yours | Only from its own folder, also through links |
+
+What stays possible: somebody near you hears that you type and how fast, as with a loud keyboard. The desktop cannot recognise a password in a terminal (`sudo`) or in most
+programs made for X11, so the keys sound there too, without saying which.
+
+**Only on Zohara's own desktop.** Its compositor can say that little. Plasma and the others tell an ordinary program nothing of the keys, and the ways around that (reading the keyboard's device
+as an administrator, or a plugin in KWin) give every key, passwords too. That is not worth a sound.
+
 ## For later: seeing all input
 
 Zohara Extensions is meant to allow taking input too, and that needs its own API with its own permission. Seeing every key means seeing every password. Before

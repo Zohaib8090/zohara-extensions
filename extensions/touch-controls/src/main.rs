@@ -44,7 +44,7 @@ fn main() -> zohara_extension::Result {
             Event::Move(t) => app.moved(&t),
             Event::Up(t) => app.up(t.touch),
             Event::Cancel(touch) => app.cancel(touch),
-            Event::Quiet => Vec::new(),
+            Event::Quiet | Event::Options(_) => Vec::new(),
             Event::Refused(_, why) => {
                 eprintln!("refused: {why}");
                 Vec::new()

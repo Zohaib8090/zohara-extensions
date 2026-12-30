@@ -23,6 +23,21 @@ hello            the program, in any language that Zohara OS can run
 `id` is a name you own, written backwards. `needs` lists every API it uses with the version. It may only use what is listed. An API that it can do
 without goes in `"can-use"` instead: the extension starts without it.
 
+### Options
+
+What people may want to set goes in `"options"`. Settings shows it in the extension's row, and the extension gets the values with [`host/1.options`](API.md#host1-always-there), always ones that it allows itself.
+A package with options depends on `zohara-extensions>=0.4.0`.
+
+```json
+"options": [
+  { "id": "sound", "title": "Sound", "usual": "wood", "choices": [{ "id": "wood", "title": "Wooden blocks" }, { "id": "drops", "title": "Water drops" }] },
+  { "id": "volume", "title": "Volume", "usual": 60, "from": 0, "to": 100, "unit": "%" },
+  { "id": "up", "title": "When a key comes up", "explain": "A second, quieter sound", "usual": true }
+]
+```
+
+With `choices` it is a list, with `from` and `to` a slider, and with neither a switch. `usual` is the value until the person sets one, and `explain` can be left out.
+
 ## In Rust
 
 ```rust
