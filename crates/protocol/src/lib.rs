@@ -3,8 +3,10 @@
 pub mod apis;
 pub mod choices;
 pub mod icons;
+pub mod key_sounds;
 pub mod keys;
 pub mod manifest;
+pub mod options;
 pub mod overlay;
 pub mod pointer;
 

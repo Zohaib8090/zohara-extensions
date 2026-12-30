@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::options::{self, Setting};
+
 pub const FILE: &str = "extension.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,6 +26,9 @@ pub struct Manifest {
     /// The ones it can.
     #[serde(default)]
     pub can_use: BTreeMap<String, u32>,
+    /// What the person can set, for Settings to show.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<Setting>,
 }
 
 fn text(name: &str, value: &str, most: usize) -> Result<(), String> {
@@ -65,6 +70,7 @@ impl Manifest {
         if m.run.contains('/') || m.run.starts_with('.') || m.run.starts_with('-') {
             return Err("run has to be the name of a file in the same folder".into());
         }
+        options::check(&m.options)?;
         if let Some(both) = m.needs.keys().find(|api| m.can_use.contains_key(*api)) {
             return Err(format!("{both} is in both needs and can-use"));
         }

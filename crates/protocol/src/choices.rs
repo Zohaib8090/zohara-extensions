@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Choices {
@@ -22,6 +23,9 @@ pub struct Choice {
     /// The permissions it has.
     #[serde(default)]
     pub allow: BTreeSet<String>,
+    /// What was set of the options in its `extension.json`.
+    #[serde(default)]
+    pub options: BTreeMap<String, Value>,
 }
 
 impl Choices {

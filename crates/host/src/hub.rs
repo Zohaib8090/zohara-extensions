@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use zohara_extension_protocol::key_sounds;
 use zohara_extension_protocol::manifest::Manifest;
+use zohara_extension_protocol::options;
 use zohara_extension_protocol::overlay::{Control, Scene, Touch};
 use zohara_extension_protocol::pointer::{self, is_button};
 use zohara_extension_protocol::{Access, Call, Error, Kind, Message, keys, split_call};
@@ -28,6 +30,8 @@ pub enum Effect {
     Button(u32, bool),
     Move(pointer::Move),
     Scroll(pointer::Scroll),
+    /// The sounds that an extension has for keys from now on, or none.
+    KeySounds(String, Option<key_sounds::Use>),
 }
 
 /// What makes a key or a button of the mouse go down or up.
@@ -55,6 +59,10 @@ struct Running {
     room: usize,
     /// Keys and buttons of the mouse: no number is both.
     held: BTreeSet<u32>,
+    /// It has sounds for keys.
+    sounds: bool,
+    /// What it was last told of its options.
+    options: BTreeMap<String, Value>,
 }
 
 impl Running {
@@ -97,6 +105,8 @@ impl Hub {
             used: BTreeSet::new(),
             room: 0,
             held: BTreeSet::new(),
+            sounds: false,
+            options: BTreeMap::new(),
         };
         self.running.insert(id.clone(), new);
         self.tell_access(&id)
@@ -105,12 +115,27 @@ impl Hub {
     /// An extension ended, whatever the reason: nothing of it stays on the screen or held down.
     pub fn ended(&mut self, id: &str) -> Vec<Effect> {
         let mut effects = self.release_all(id, |_| true);
+        let gone_sounds = self.running.get(id).is_some_and(|r| r.sounds);
         if let Some(gone) = self.running.remove(id)
             && !gone.scene.controls.is_empty()
         {
             effects.push(Effect::Show(id.into(), Vec::new()));
         }
+        if gone_sounds {
+            effects.push(Effect::KeySounds(id.into(), None));
+        }
         effects
+    }
+
+    /// What the person set of an extension's options. It is told all of them, at the start and when one has changed.
+    pub fn options(&mut self, id: &str, chosen: &BTreeMap<String, Value>) -> Option<Effect> {
+        let r = self.running.get_mut(id)?;
+        let now = options::values(&r.manifest.options, chosen);
+        if r.options == now {
+            return None;
+        }
+        r.options = now;
+        Some(Effect::Tell(id.into(), event("host/1.options", &r.options)))
     }
 
     /// The person changed what an extension may do.
@@ -125,6 +150,9 @@ impl Hub {
             r.scene = Scene::default();
             r.fingers.clear();
             effects.push(Effect::Show(id.into(), Vec::new()));
+        }
+        if !r.allow.contains("key-sounds") && std::mem::take(&mut r.sounds) {
+            effects.push(Effect::KeySounds(id.into(), None));
         }
         if !r.allow.contains("keys") {
             effects.extend(self.release_all(id, |code| !is_button(code)));
@@ -230,6 +258,11 @@ impl Hub {
                 self.only_touched(id, now)?;
                 Ok(vec![Effect::Scroll(by)])
             }
+            ("key-sounds", 1, "use") => {
+                let sounds = read::<key_sounds::Use>(call.with)?.check().map_err(Error::invalid)?;
+                Ok(self.key_sounds(id, Some(sounds)))
+            }
+            ("key-sounds", 1, "stop") => Ok(self.key_sounds(id, None)),
             _ => Err(Error::invalid(format!("{api}/{version} has no call {name}"))),
         }
     }
@@ -265,6 +298,11 @@ impl Hub {
         let r = self.running.get_mut(id).expect("checked by the caller");
         r.scene = scene.clone();
         Ok(vec![Effect::Show(id.into(), scene.controls)])
+    }
+
+    fn key_sounds(&mut self, id: &str, sounds: Option<key_sounds::Use>) -> Vec<Effect> {
+        self.running.get_mut(id).expect("checked by the caller").sounds = sounds.is_some();
+        vec![Effect::KeySounds(id.into(), sounds)]
     }
 
     fn code(press: &keys::Press) -> Result<u32, Error> {
@@ -551,6 +589,47 @@ mod tests {
         assert_eq!(hub.allow(A, allow(&["overlay", "keys"]))[0], Effect::Button(0x110, false));
         assert_eq!(call(&mut hub, A, "pointer/1.move", by, now).0, Err(Kind::Denied));
         assert_eq!(hub.ended(A), [Effect::Key(17, false)]);
+    }
+
+    #[test]
+    fn sounds_for_keys_end_with_the_permission_and_with_the_extension() {
+        let now = Instant::now();
+        let mut hub = Hub::new([("key-sounds".into(), 1)]);
+        let mut m = manifest(A);
+        m.needs = [("key-sounds".into(), 1)].into();
+        hub.started(m.clone(), allow(&[]));
+        let sounds = json!({"volume": 0.5, "down": {"other": ["a.wav"]}});
+        assert_eq!(call(&mut hub, A, "key-sounds/1.use", sounds.clone(), now).0, Err(Kind::Denied));
+        hub.allow(A, allow(&["key-sounds"]));
+        let chosen = || Some(serde_json::from_value(sounds.clone()).unwrap());
+        assert_eq!(
+            call(&mut hub, A, "key-sounds/1.use", sounds.clone(), now),
+            (Ok(()), vec![Effect::KeySounds(A.into(), chosen())])
+        );
+        let outside = json!({"volume": 0.5, "down": {"other": ["../../secret.wav"]}});
+        assert_eq!(call(&mut hub, A, "key-sounds/1.use", outside, now), (Err(Kind::Invalid), vec![]));
+        assert_eq!(hub.allow(A, allow(&[]))[0], Effect::KeySounds(A.into(), None));
+        assert_eq!(hub.ended(A), [], "they are gone already");
+        hub.started(m, allow(&["key-sounds"]));
+        assert_eq!(call(&mut hub, A, "key-sounds/1.use", sounds, now).0, Ok(()));
+        assert_eq!(hub.ended(A), [Effect::KeySounds(A.into(), None)]);
+    }
+
+    #[test]
+    fn options_are_told_when_they_change() {
+        let mut hub = Hub::new([]);
+        let mut m = manifest(A);
+        hub.started(m.clone(), allow(&[]));
+        assert_eq!(hub.options(A, &BTreeMap::new()), None, "it has none");
+        m.options =
+            serde_json::from_value(json!([{"id": "volume", "title": "Volume", "usual": 6, "from": 0, "to": 9}]))
+                .unwrap();
+        hub.started(m, allow(&[]));
+        let told = |v: u8| Some(Effect::Tell(A.into(), event("host/1.options", json!({"volume": v}))));
+        assert_eq!(hub.options(A, &BTreeMap::new()), told(6));
+        assert_eq!(hub.options(A, &[("volume".into(), json!(6))].into()), None);
+        assert_eq!(hub.options(A, &[("volume".into(), json!(3))].into()), told(3));
+        assert_eq!(hub.options(A, &[("volume".into(), json!(99))].into()), told(6), "nothing it can have");
     }
 
     #[test]

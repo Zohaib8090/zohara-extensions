@@ -15,12 +15,15 @@ use rustix::fs::inotify;
 use serde_json::{Value, json};
 use zohara_extension_protocol::apis::Apis;
 use zohara_extension_protocol::choices::{self, Choice, Choices};
+use zohara_extension_protocol::key_sounds::Use;
 use zohara_extension_protocol::manifest::Manifest;
 use zohara_extension_protocol::{Error, Message};
 
 use crate::hub::{Effect, Hub};
+use crate::key_line::{self, KeyLine};
 use crate::runner::{Ending, Runner};
 use crate::screen::{Answered, Heard, Screen};
+use crate::sounds;
 
 const OFTEN: Duration = Duration::from_millis(100);
 /// Starts within `WITHIN` after which it is left alone.
@@ -43,6 +46,7 @@ struct Installed {
 
 struct Process {
     runner: Runner,
+    folder: PathBuf,
     source: RegistrationToken,
 }
 
@@ -57,6 +61,10 @@ pub struct Host {
     starts: BTreeMap<String, Vec<Instant>>,
     /// Extensions that are not to be started again, and why. Switching one off and on forgets it.
     stopped: BTreeMap<String, String>,
+    /// Where the desktop says that a key was pressed, the sounds each extension has for that, and what plays them.
+    key_line: Option<KeyLine>,
+    key_sounds: BTreeMap<String, sounds::Set>,
+    player: Option<sounds::Player>,
     handle: LoopHandle<'static, Host>,
     stop: LoopSignal,
 }
@@ -126,7 +134,9 @@ pub fn run(setup: Setup) -> Result<(), String> {
     let _lock = only_one(&runtime)?;
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let parts = |api: &str, version| setup.apis.parts(api, version, &desktops).unwrap_or_default().to_vec();
-    let (connection, queue, screen, answered) = Screen::connect(parts)?;
+    let (connection, queue, screen, mut answered) = Screen::connect(parts)?;
+    let key_line = parts("key-sounds", 1).iter().any(|p| p == key_line::PART).then(KeyLine::given).flatten();
+    answered.insert(("key-sounds".into(), 1), key_line.as_ref().map(|_| key_line::PART.into()));
     for ((api, version), by) in &answered {
         log(&format!("{api}/{version}: {}", by.as_deref().unwrap_or("nothing on this desktop answers it")));
     }
@@ -155,6 +165,11 @@ pub fn run(setup: Setup) -> Result<(), String> {
         })
         .map_err(|e| failed(e.error))?;
 
+    if let Some(line) = &key_line {
+        let line = Generic::new(line.socket().map_err(|e| e.to_string())?, Interest::READ, Mode::Level);
+        handle.insert_source(line, |_, _, host| Ok(host.listen_to_the_keys())).map_err(|e| failed(e.error))?;
+    }
+
     let there = answered.iter().filter(|(_, by)| by.is_some()).map(|(api, _)| api.clone());
     let mut host = Host {
         hub: Hub::new(there.collect::<Vec<_>>()),
@@ -166,6 +181,9 @@ pub fn run(setup: Setup) -> Result<(), String> {
         ending: Vec::new(),
         starts: BTreeMap::new(),
         stopped: BTreeMap::new(),
+        key_line,
+        key_sounds: BTreeMap::new(),
+        player: None,
         handle,
         stop: events.get_signal(),
     };
@@ -214,7 +232,8 @@ impl Host {
 
     fn choice(&self, manifest: &Manifest) -> Choice {
         if self.setup.choices.is_none() {
-            return Choice { on: true, allow: manifest.all().map(|(api, _)| api.to_owned()).collect() };
+            let allow = manifest.all().map(|(api, _)| api.to_owned()).collect();
+            return Choice { on: true, allow, ..Choice::default() };
         }
         self.choices.of(&manifest.id)
     }
@@ -257,7 +276,8 @@ impl Host {
                 Ok(found) => {
                     let choice = self.choice(&found.manifest);
                     if self.processes.contains_key(&id) {
-                        let effects = self.hub.allow(&id, choice.allow);
+                        let mut effects = self.hub.allow(&id, choice.allow);
+                        effects.extend(self.hub.options(&id, &choice.options));
                         self.carry_out(effects);
                     } else if choice.on && !self.stopped.contains_key(&id) {
                         self.start(&found, choice);
@@ -275,6 +295,16 @@ impl Host {
             self.leave(&id, format!("It needs {api} version {version}, which this system does not have"));
             return;
         }
+        // one that can do nothing at all here is not left running for nothing
+        let answers =
+            |(api, version): (&String, &u32)| self.answered.get(&(api.clone(), *version)).is_some_and(Option::is_some);
+        if !m.needs.is_empty() && !m.needs.iter().any(answers) {
+            let titles =
+                m.needs.keys().filter_map(|api| Some(self.setup.apis.apis.get(api)?.permission.title.as_str()));
+            let why = format!("This desktop has no way for it to do this: {}", titles.collect::<Vec<_>>().join(", "));
+            self.leave(&id, why);
+            return;
+        }
         let now = Instant::now();
         let starts = self.starts.entry(id.clone()).or_default();
         starts.retain(|t| now.duration_since(*t) < WITHIN);
@@ -287,7 +317,8 @@ impl Host {
             Ok(process) => {
                 log(&format!("{id}: started"));
                 self.processes.insert(id, process);
-                let effects = self.hub.started(m.clone(), choice.allow);
+                let mut effects = self.hub.started(m.clone(), choice.allow);
+                effects.extend(self.hub.options(&m.id, &choice.options));
                 self.carry_out(effects);
             }
             Err(why) => self.leave(&id, why),
@@ -305,7 +336,8 @@ impl Host {
         let source = self
             .handle
             .insert_source(Generic::new(line, Interest::READ, Mode::Level), move |_, _, host| Ok(host.listen_to(&id)));
-        Ok(Process { runner, source: source.map_err(|e| e.error.to_string())? })
+        let folder = found.folder.clone();
+        Ok(Process { runner, folder, source: source.map_err(|e| e.error.to_string())? })
     }
 
     fn leave(&mut self, id: &str, why: String) {
@@ -397,6 +429,32 @@ impl Host {
         }
     }
 
+    /// A key went down or up. Nothing about it is kept or passed on.
+    fn listen_to_the_keys(&mut self) -> PostAction {
+        let Some(beats) = self.key_line.as_ref().and_then(KeyLine::hear) else { return PostAction::Remove };
+        for beat in beats {
+            for (sound, loud) in self.key_sounds.values_mut().filter_map(|set| set.sound(beat)) {
+                self.player.get_or_insert_with(sounds::Player::start).play(sound, loud);
+            }
+        }
+        PostAction::Continue
+    }
+
+    fn use_key_sounds(&mut self, id: String, chosen: Option<&Use>) {
+        let folder = self.processes.get(&id).map(|p| p.folder.clone());
+        match chosen.zip(folder) {
+            Some((chosen, folder)) => {
+                let set = sounds::Set::read(&folder, chosen, |e| log(&format!("{id}: {e}")));
+                self.key_sounds.insert(id, set);
+            }
+            None => drop(self.key_sounds.remove(&id)),
+        }
+        // while nobody has a sound for it, the desktop is not even asked
+        if let Some(line) = &mut self.key_line {
+            line.listen(!self.key_sounds.is_empty());
+        }
+    }
+
     fn carry_out(&mut self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
@@ -405,6 +463,7 @@ impl Host {
                 Effect::Button(code, down) => self.screen.button(code, down),
                 Effect::Move(by) => self.screen.move_pointer(by),
                 Effect::Scroll(by) => self.screen.scroll(by),
+                Effect::KeySounds(id, chosen) => self.use_key_sounds(id, chosen.as_ref()),
                 Effect::Tell(id, message) => {
                     let told = self.processes.get_mut(&id).map(|p| p.runner.tell(&message));
                     self.unless_fault(&id, told);

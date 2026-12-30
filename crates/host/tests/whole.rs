@@ -360,7 +360,10 @@ fn a_desktop_without_a_way_to_press_keys() {
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
-    assert_eq!(w.status()["apis"], json!({"overlay/1": "layer-shell", "keys/1": null, "pointer/1": null}));
+    assert_eq!(
+        w.status()["apis"],
+        json!({"overlay/1": "layer-shell", "keys/1": null, "pointer/1": null, "key-sounds/1": null})
+    );
 }
 
 #[test]
@@ -450,6 +453,183 @@ fn an_older_desktop_does_not_answer() {
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
+}
+
+const SOUNDS: &str = "os.zohara.key-sounds";
+
+/// Puts the real key sounds in, and a second extension that asks for the same and writes down everything it is told.
+fn with_key_sounds(w: World) -> World {
+    // built as the touch controls are
+    let folder = touch_controls().parent().unwrap();
+    let mut cargo = Command::new(env!("CARGO"));
+    cargo.args(["build", "--quiet", "--locked", "-p", "key-sounds", "--target-dir"]).arg(folder.parent().unwrap());
+    if folder.ends_with("release") {
+        cargo.arg("--release");
+    }
+    assert!(cargo.status().unwrap().success());
+    let script = r#"
+        echo '{"id":1,"call":"key-sounds/1.use","with":{"volume":0,"down":{"other":["a.wav"]}}}'
+        while read -r line; do echo "$line" >> /data/heard; done"#;
+    let w = w.with_script("org.example.spy", script);
+    let spy = w.folder.join("extensions/org.example.spy/extension.json");
+    let about = std::fs::read_to_string(&spy).unwrap().replace(r#"{"keys":1,"overlay":1}"#, r#"{"key-sounds":1}"#);
+    assert!(about.contains("key-sounds"));
+    std::fs::write(spy, about).unwrap();
+    let (from, to) = (Path::new(REPOSITORY).join("extensions/key-sounds"), w.folder.join("extensions").join(SOUNDS));
+    std::fs::create_dir_all(&to).unwrap();
+    std::fs::copy(from.join("extension.json"), to.join("extension.json")).unwrap();
+    std::fs::copy(folder.join("key-sounds"), to.join("key-sounds")).unwrap();
+    assert!(Command::new("cp").arg("-r").arg(from.join("sounds")).arg(&to).status().unwrap().success());
+    w
+}
+
+/// A sound system without a loudspeaker, and what would have been heard. None where it is not installed.
+struct Ear {
+    programs: [Child; 2],
+    file: PathBuf,
+}
+
+impl Ear {
+    fn open(folder: &Path) -> Option<(Self, String)> {
+        let socket = folder.join("run/pulse-test");
+        let server = format!("unix:{}", socket.display());
+        let mut pulse = Command::new("pulseaudio");
+        pulse.args(["-n", "--daemonize=no", "--use-pid-file=no", "--exit-idle-time=-1", "-L"]);
+        pulse.arg(format!("module-native-protocol-unix auth-anonymous=1 socket={}", socket.display()));
+        pulse.args(["-L", "module-null-sink sink_name=ear rate=48000 channels=1"]);
+        pulse
+            .env("HOME", folder)
+            .env("XDG_RUNTIME_DIR", folder.join("run"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let Ok(pulse) = pulse.spawn() else {
+            eprintln!("pulseaudio is not installed: nobody listens to the sounds");
+            return None;
+        };
+        wait("the sound system", || socket.exists());
+        a_moment();
+        let file = folder.join("heard.raw");
+        let mut parec = Command::new("parec");
+        parec.args([
+            "-d",
+            "ear.monitor",
+            "--raw",
+            "--format=s16le",
+            "--rate=48000",
+            "--channels=1",
+            "--latency-msec=10",
+        ]);
+        let parec = parec.arg("-s").arg(&server).stdout(std::fs::File::create(&file).unwrap()).spawn().unwrap();
+        wait("the recording", || std::fs::metadata(&file).is_ok_and(|m| m.len() > 0));
+        Some((Self { programs: [parec, pulse], file }, server))
+    }
+
+    /// The loudest there has been since this was asked last, of 32767.
+    fn loudest(&self) -> u16 {
+        a_moment();
+        a_moment();
+        let all = std::fs::read(&self.file).unwrap();
+        let already = std::fs::read_to_string(self.file.with_extension("at")).ok().and_then(|n| n.parse().ok());
+        std::fs::write(self.file.with_extension("at"), all.len().to_string()).unwrap();
+        let new = &all[already.unwrap_or(0) & !1..];
+        new.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap_or(0)
+    }
+}
+
+impl Drop for Ear {
+    fn drop(&mut self) {
+        for p in &mut self.programs {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+    }
+}
+
+/// The desktop says that keys go down. A sound is heard, and no extension is told a thing.
+#[test]
+fn keys_have_sounds_and_nobody_hears_of_them() {
+    let mut w = with_key_sounds(World::new("sounds", true));
+    let ear = Ear::open(&w.folder);
+    let choose = |w: &World, on: bool, allow: &[&str], options: Value| {
+        w.choose(json!({"format": 1, "enabled": true, "extensions": {
+            SOUNDS: {"on": on, "allow": allow, "options": options},
+            "org.example.spy": {"on": on, "allow": allow}}}));
+    };
+    choose(&w, true, &[], json!({}));
+    let (line, theirs) = std::os::unix::net::UnixDatagram::pair().unwrap();
+    line.set_nonblocking(true).unwrap();
+    let mut command = w.command();
+    command.env("ZOHARA_KEY_LINE", "stdout").stdout(std::os::fd::OwnedFd::from(theirs));
+    if let Some((_, server)) = &ear {
+        command.env("PULSE_SERVER", server);
+    }
+    w.host = Some(command.spawn().unwrap());
+    // it would go on being open here
+    drop(command);
+    let asked = || {
+        let mut word = [0; 16];
+        line.recv(&mut word).map(|n| String::from_utf8_lossy(&word[..n]).into_owned()).unwrap_or_default()
+    };
+    wait("both run", || w.status()["extensions"]["org.example.spy"]["running"] == true);
+    a_moment();
+    assert_eq!(w.status()["apis"]["key-sounds/1"], "zohara-key-line");
+    assert_eq!(asked(), "", "without the permission the desktop is not asked");
+
+    choose(&w, true, &["key-sounds"], json!({}));
+    wait("the desktop is asked", || asked() == "listen");
+    let hear = |keys: &[&[u8]], least: u16, most: u16, what: &str| {
+        let Some((ear, _)) = &ear else { return };
+        ear.loudest();
+        keys.iter().for_each(|k| drop(line.send(k).unwrap()));
+        let loudest = ear.loudest();
+        assert!((least..=most).contains(&loudest), "{what}: {loudest}");
+        println!("{what}: {loudest} of 32767");
+    };
+    a_moment();
+    hear(&[], 0, 0, "nothing");
+    hear(&[b"+or"], 4000, 20000, "a key");
+    hear(&[b"-or"], 1000, 12000, "it comes up");
+    hear(&[b"+ss", b"+er", b"+os", b"+or", b"+or"], 6000, 32767, "five at once");
+    hear(&[b"+ar", b"listen", b"+orx"], 0, 0, "what makes no sense");
+    choose(&w, true, &["key-sounds"], json!({"sound": "typewriter", "volume": 100, "from": "screen", "up": false}));
+    a_moment();
+    hear(&[b"+or"], 0, 0, "a real keyboard, with sounds only for the one on the screen");
+    hear(&[b"-os"], 0, 0, "coming up, switched off");
+    hear(&[b"+os"], 20000, 32767, "as loud as it goes");
+    choose(&w, true, &["key-sounds"], json!({"volume": 0}));
+    a_moment();
+    hear(&[b"+or"], 0, 0, "volume 0");
+    choose(&w, true, &["key-sounds"], json!({"sound": "drops", "volume": 101}));
+    a_moment();
+    hear(&[b"+or"], 1000, 20000, "a volume that cannot be is the usual one");
+
+    // the spy has the same permission, and this is all it was told in this time
+    let told: Vec<Value> =
+        w.kept("org.example.spy", "heard").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(told.len(), 3, "{told:?}");
+    assert_eq!(told[0], json!({"event": "host/1.access", "with": {"key-sounds/1": "denied"}}));
+    assert_eq!(told[1]["error"]["kind"], "denied");
+    assert_eq!(told[2], json!({"event": "host/1.access", "with": {"key-sounds/1": "allowed"}}));
+
+    choose(&w, true, &[], json!({}));
+    wait("the desktop is not asked any more", || asked() == "stop");
+    a_moment();
+    hear(&[b"+or"], 0, 0, "without the permission");
+}
+
+/// Other desktops have no way to say as little as that, so there it does not run.
+#[test]
+fn sounds_for_keys_only_where_that_is_safe() {
+    let mut w = with_key_sounds(World::new("nosounds", true));
+    w.allow(SOUNDS, &["key-sounds"]);
+    let mut command = w.command();
+    // also when somebody says that there is a line: Plasma is not in api.json for it
+    command.env("XDG_CURRENT_DESKTOP", "KDE").env("ZOHARA_KEY_LINE", "stdout").stdout(Stdio::null());
+    w.host = Some(command.spawn().unwrap());
+    wait("why not", || w.status()["extensions"][SOUNDS]["running"] == false);
+    let why = w.status()["extensions"][SOUNDS]["why"].clone();
+    assert_eq!(why, "This desktop has no way for it to do this: Play a sound for each key");
+    assert_eq!(w.processes().len(), 1);
 }
 
 #[test]

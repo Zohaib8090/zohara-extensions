@@ -1,0 +1,15 @@
+[package]
+name = "key-sounds"
+description = "A sound for each key press"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+zohara-extension.workspace = true
+
+[lints]
+workspace = true

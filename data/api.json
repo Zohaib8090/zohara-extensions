@@ -28,6 +28,15 @@
       "versions": {
         "1": { "KDE": ["kde-fake-input", "virtual-pointer"], "*": ["virtual-pointer"] }
       }
+    },
+    "key-sounds": {
+      "permission": {
+        "title": "Play a sound for each key",
+        "explain": "The system plays sounds of this extension when you press a key. The extension is told nothing: not which key, and not that one was pressed. It is silent in password boxes that the desktop can recognise, and on the lock screen"
+      },
+      "versions": {
+        "1": { "Zohara": ["zohara-key-line"], "*": [] }
+      }
     }
   }
 }

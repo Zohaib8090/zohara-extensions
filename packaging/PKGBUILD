@@ -1,13 +1,13 @@
 # Maintainer: Zohaib Baig
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
-pkgname=(zohara-extensions zohara-extension-touch-controls)
-pkgver=${_PKGVER:-0.3.0}
+pkgname=(zohara-extensions zohara-extension-touch-controls zohara-extension-key-sounds)
+pkgver=${_PKGVER:-0.4.0}
 pkgrel=1
 arch=(x86_64)
 url="https://github.com/Zohaib8090/zohara-extensions"
 license=("LicenseRef-MIT-No-AI" MIT)
-makedepends=(cargo libxkbcommon)
+makedepends=(cargo libxkbcommon libpulse)
 options=(!debug)
 
 build() {
@@ -17,7 +17,7 @@ build() {
 
 package_zohara-extensions() {
   pkgdesc="Runs Zohara Extensions, each in its own sandbox and with the permissions given in Settings"
-  depends=(bubblewrap libxkbcommon gcc-libs ttf-font)
+  depends=(bubblewrap libxkbcommon libpulse gcc-libs ttf-font)
   cd "$startdir/.."
   install -Dm755 target/release/zohara-extensions -t "$pkgdir/usr/bin/"
   install -Dm644 data/api.json "$pkgdir/usr/share/zohara/extensions-api.json"
@@ -36,4 +36,18 @@ package_zohara-extension-touch-controls() {
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
+}
+
+package_zohara-extension-key-sounds() {
+  pkgdesc="Every key press sounds like a mechanical keyboard, a typewriter or something else"
+  license=(MIT)
+  # the sounds for keys came with this version
+  depends=("zohara-extensions>=0.4.0" gcc-libs)
+  cd "$startdir/.."
+  local to="$pkgdir/usr/share/zohara/extensions/os.zohara.key-sounds"
+  install -Dm755 target/release/key-sounds -t "$to/"
+  install -Dm644 extensions/key-sounds/extension.json -t "$to/"
+  install -dm755 "$to/sounds"
+  cp -r --no-preserve=ownership extensions/key-sounds/sounds/. "$to/sounds/"
+  install -Dm644 extensions/key-sounds/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

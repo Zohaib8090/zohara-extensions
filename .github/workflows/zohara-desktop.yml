@@ -18,7 +18,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
   # the branch of zohara-desktop that lets extensions press keys and use the mouse; `alpha` once it is there
-  DESKTOP: mouse-and-trackpad
+  DESKTOP: key-sounds
 
 jobs:
   zohara:

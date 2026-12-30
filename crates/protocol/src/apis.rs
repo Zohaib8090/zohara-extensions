@@ -64,6 +64,8 @@ mod tests {
         assert_eq!(apis.parts("keys", 1, "Zohara").unwrap(), ["virtual-keyboard"]);
         assert_eq!(apis.parts("keys", 1, "sway:wlroots").unwrap(), ["virtual-keyboard"]);
         assert_eq!(apis.parts("overlay", 1, "").unwrap(), ["layer-shell"]);
+        assert_eq!(apis.parts("key-sounds", 1, "Zohara").unwrap(), ["zohara-key-line"]);
+        assert_eq!(apis.parts("key-sounds", 1, "KDE").unwrap(), [""; 0], "no safe way there");
         assert!(apis.parts("keys", 2, "KDE").is_none());
         assert!(apis.parts("microphone", 1, "KDE").is_none());
     }

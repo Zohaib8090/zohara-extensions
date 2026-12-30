@@ -12,6 +12,8 @@ ab_glyph = "0.2"
 calloop = { version = "0.14", features = ["signals"] }
 calloop-wayland-source = "0.4"
 fontdb = "0.23"
+libpulse-binding = "2.30"
+libpulse-simple-binding = "2.29"
 rustix = { version = "1", features = ["fs", "process"] }
 serde.workspace = true
 serde_json.workspace = true

@@ -28,6 +28,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 pub use zohara_extension_protocol::icons;
+pub use zohara_extension_protocol::key_sounds;
 pub use zohara_extension_protocol::overlay::{Color, Control, Icon, Look, Part, Scene, Shape, Style, Touch};
 pub use zohara_extension_protocol::pointer::Button;
 pub use zohara_extension_protocol::{Access, Error, Kind, keys};
@@ -40,6 +41,8 @@ pub type Result<T = ()> = std::result::Result<T, std::io::Error>;
 pub enum Event {
     /// What this extension may do, by API and version (`keys/1`). The first event, and again when the person changes something.
     Access(BTreeMap<String, Access>),
+    /// What the person set of the `options` in `extension.json`: all of them, right after the first `Access`, and again when one changes.
+    Options(BTreeMap<String, Value>),
     /// The size of the screen.
     Size(f64, f64),
     /// A finger went down on a control, moved, or lifted.
@@ -146,6 +149,11 @@ impl<W: Write> Extension<W> {
     pub fn scroll(&mut self, x: i32, y: i32) -> Result {
         self.call("pointer/1.scroll", json!({ "x": x, "y": y })).map(drop)
     }
+
+    /// Has these sounds played for key presses, in place of the ones before. That is all: nothing is told about the keys.
+    pub fn use_key_sounds(&mut self, sounds: &key_sounds::Use) -> Result {
+        self.call("key-sounds/1.use", sounds).map(drop)
+    }
 }
 
 fn read(message: Message) -> Option<Event> {
@@ -157,6 +165,7 @@ fn read(message: Message) -> Option<Event> {
     let touch = |with| serde_json::from_value::<Touch>(with).ok();
     Some(match event.as_str() {
         "host/1.access" => Event::Access(serde_json::from_value(with).ok()?),
+        "host/1.options" => Event::Options(serde_json::from_value(with).ok()?),
         "overlay/1.size" => Event::Size(with["w"].as_f64()?, with["h"].as_f64()?),
         "overlay/1.down" => Event::Down(touch(with)?),
         "overlay/1.move" => Event::Move(touch(with)?),
