@@ -15,6 +15,7 @@ use wayland_client::protocol::{
     wl_compositor::WlCompositor,
     wl_keyboard::{self, WlKeyboard},
     wl_output::{self, WlOutput},
+    wl_pointer::{self, WlPointer},
     wl_registry::{self, WlRegistry},
     wl_seat::{self, WlSeat},
     wl_shm::{self, WlShm},
@@ -40,6 +41,12 @@ struct State {
     keyboard: Option<WlKeyboard>,
     keys: Vec<(u32, bool)>,
     shift: bool,
+    pointer: Option<WlPointer>,
+    /// Whether the pointer is over the window, and what it did there.
+    is_over: bool,
+    motions: usize,
+    buttons: Vec<(u32, bool)>,
+    wheel: f64,
     buffer: Option<(WlSurface, WlBuffer)>,
 }
 
@@ -104,6 +111,9 @@ impl Dispatch<WlOutput, ()> for State {
 impl Dispatch<WlSeat, ()> for State {
     fn event(state: &mut Self, seat: &WlSeat, event: wl_seat::Event, _: &(), _: &Connection, qh: &QueueHandle<Self>) {
         if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(c) } = event {
+            if c.contains(wl_seat::Capability::Pointer) && state.pointer.is_none() {
+                state.pointer = Some(seat.get_pointer(qh, ()));
+            }
             let has = c.contains(wl_seat::Capability::Keyboard);
             if has && state.keyboard.is_none() {
                 state.keyboard = Some(seat.get_keyboard(qh, ()));
@@ -128,6 +138,23 @@ impl Dispatch<WlKeyboard, ()> for State {
                 state.keys.push((key, down == WEnum::Value(wl_keyboard::KeyState::Pressed)));
             }
             wl_keyboard::Event::Modifiers { mods_depressed, .. } => state.shift = mods_depressed & 1 == 1,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlPointer, ()> for State {
+    fn event(state: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            wl_pointer::Event::Enter { .. } => state.is_over = true,
+            wl_pointer::Event::Leave { .. } => state.is_over = false,
+            wl_pointer::Event::Motion { .. } => state.motions += 1,
+            wl_pointer::Event::Button { button, state: s, .. } => {
+                state.buttons.push((button, s == WEnum::Value(wl_pointer::ButtonState::Pressed)));
+            }
+            wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } => {
+                state.wheel += value;
+            }
             _ => {}
         }
     }
@@ -176,6 +203,75 @@ impl Hand {
             }
         }
     }
+}
+
+/// Fingers on the glass, where there is a way to have some.
+struct Glass<'a> {
+    touch: &'a OrgKdeKwinFakeInput,
+    flush: &'a dyn Fn(),
+}
+
+impl Glass<'_> {
+    fn pause(&self) {
+        self.touch.touch_frame();
+        (self.flush)();
+        std::thread::sleep(Duration::from_millis(16));
+    }
+
+    fn tap(&self, (x, y): (f64, f64)) {
+        self.touch.touch_down(0, x, y);
+        self.pause();
+        self.touch.touch_up(0);
+        self.pause();
+    }
+
+    /// Slides this many fingers beside each other.
+    fn slide(&self, fingers: u32, (x, y): (f64, f64), (dx, dy): (f64, f64)) {
+        let at = |n: u32| x + f64::from(n) * 50.0;
+        (0..fingers).for_each(|n| self.touch.touch_down(n, at(n), y));
+        self.pause();
+        for step in 1..=10 {
+            let part = f64::from(step) / 10.0;
+            (0..fingers).for_each(|n| self.touch.touch_motion(n, at(n) + dx * part, y + dy * part));
+            self.pause();
+        }
+        (0..fingers).for_each(|n| self.touch.touch_up(n));
+        self.pause();
+    }
+}
+
+/// The trackpad that `tests/on-desktop.sh` puts at the lower left: it moves the pointer, clicks and scrolls.
+fn the_mouse(glass: &Glass<'_>, queue: &mut EventQueue<State>, state: &mut State) {
+    let pad = (0.2 * f64::from(state.size.0) - 30.0, 0.75 * f64::from(state.size.1) - 30.0);
+    // to the left edge, wherever it was, and from there to the right until it is over the window
+    (0..5).for_each(|_| glass.slide(1, (pad.0 + 60.0, pad.1), (-150.0, 0.0)));
+    queue.roundtrip(state).unwrap();
+    state.motions = 0;
+    for _ in 0..30 {
+        glass.slide(1, pad, (30.0, 0.0));
+        queue.roundtrip(state).unwrap();
+        if state.is_over && state.motions > 5 {
+            break;
+        }
+    }
+    assert!(state.is_over && state.motions > 5, "the pointer never came to the window");
+    std::thread::sleep(Duration::from_millis(500));
+    state.buttons.clear();
+
+    let (left, right) = (0x110, 0x111);
+    glass.tap(pad);
+    wait(queue, state, "a tap clicks", |s| s.buttons == [(left, true), (left, false)]);
+    // the button of the trackpad below it at the right
+    let button = (pad.0 + 90.0, pad.1 + 95.0);
+    glass.touch.touch_down(0, button.0, button.1);
+    glass.pause();
+    wait(queue, state, "right goes down", |s| s.buttons[2..] == [(right, true)]);
+    glass.touch.touch_up(0);
+    glass.pause();
+    wait(queue, state, "right goes up", |s| s.buttons[3..] == [(right, false)]);
+    glass.slide(2, (pad.0, pad.1 + 30.0), (0.0, -80.0));
+    wait(queue, state, "the wheel", |s| s.wheel > 0.0);
+    assert_eq!(state.buttons.len(), 4, "scrolling is no click");
 }
 
 struct Host(Child);
@@ -300,4 +396,12 @@ fn a_real_desktop_passes_the_keys_on() {
         state.keys.clear();
     }
     wait(&mut queue, &mut state, "no modifier stays", |s| !s.shift);
+    if let Hand::Touch(touch) = &hand {
+        connection.flush().unwrap();
+        let flush = || {
+            flush();
+            connection.flush().unwrap();
+        };
+        the_mouse(&Glass { touch, flush: &flush }, &mut queue, &mut state);
+    }
 }

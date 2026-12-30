@@ -17,8 +17,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
-  # the branch of zohara-desktop that lets extensions press keys; `alpha` once it is there
-  DESKTOP: extension-keys
+  # the branch of zohara-desktop that lets extensions press keys and use the mouse; `alpha` once it is there
+  DESKTOP: mouse-and-trackpad
 
 jobs:
   zohara:
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare Arch
         run: |
-          pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon bubblewrap ttf-dejavu dbus sway grim \
+          pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon bubblewrap ttf-dejavu dbus sway kwin grim \
             libinput libglvnd mesa pam seatd systemd-libs wayland libpulse pixman imagemagick
           useradd -m tester && chown -R tester .
       - name: Build the compositor
@@ -48,6 +48,9 @@ jobs:
           su tester -c 'cd .. && cargo test --locked --no-run -p zohara-extensions --test live'
       - name: On Zohara's desktop
         run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara'
+      - name: The same with fingers, in a window of KWin
+        if: ${{ !cancelled() }}
+        run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara-touch'
       - name: What it looked like
         if: ${{ !cancelled() }}
         run: |

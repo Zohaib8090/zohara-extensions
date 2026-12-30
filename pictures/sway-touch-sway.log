@@ -1,0 +1,2 @@
+00:00:00.008 [ERROR] [wlr] [backend/wayland/backend.c:166] drmGetDeviceFromDevId failed: No such file or directory
+2026-12-30 16:05:38 - [main.c:293] Found config * for output WL-1 ((null))
