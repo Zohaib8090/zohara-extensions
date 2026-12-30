@@ -184,7 +184,8 @@ impl App {
             None => !["share", "paddle", "more"].iter().any(|w| button.starts_with(w)),
         };
         let is_down = |button: &str| pad.is_some_and(|p| p.down.contains(button));
-        let k = (s.screen.0 / 1280.0).min(s.screen.1 / 720.0).min(1.6);
+        // one that does not say what its buttons are has two rows of them, and needs the room
+        let k = (s.screen.0 / 1280.0).min(s.screen.1 / 720.0).min(1.6) * if has("more-1") { 1.0 } else { 1.15 };
         let middle = (s.screen.0 / 2.0, s.screen.1 * 0.545);
         let at = |(x, y): (f64, f64)| (middle.0 + x * k, middle.1 + y * k);
         let nothing = Action::default();
@@ -289,7 +290,11 @@ impl App {
         let action = set.buttons.get(button).unwrap_or(&nothing);
         let kind = self.pad().map_or(Kind::Xbox, |p| p.info.kind);
         let is_down = self.pad().is_some_and(|p| p.down.contains(button));
-        let title = names::printed(kind, button).0;
+        let title = match names::printed(kind, button).0 {
+            // on its own a letter could be a key
+            letter if letter.chars().count() < 3 => format!("Button {letter}"),
+            name => name,
+        };
         let mut bar = vec![
             choice("back", "Back", 84.0, Look::Pressed),
             choice("title", title, 130.0, if is_down { Look::Pressed } else { Look::Plain }),

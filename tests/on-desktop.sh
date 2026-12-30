@@ -29,7 +29,7 @@ echo '{"opacity":0.45,"items":[{"x":0.93,"y":0.8,"size":88,"keys":["Space"]},{"x
 case $which in
   sway | zohara)
     export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman XDG_CURRENT_DESKTOP=sway
-    printf 'output HEADLESS-1 resolution 1280x720\noutput * bg #35506b solid_color\ndefault_border none\n' > "$XDG_RUNTIME_DIR/config"
+    printf 'output HEADLESS-1 resolution 1280x720\noutput * bg #35506b solid_color\ndefault_border none\nfor_window [all] floating enable\n' > "$XDG_RUNTIME_DIR/config"
     sway -c "$XDG_RUNTIME_DIR/config" > pictures/sway.log 2>&1 &
     export ZOHARA_PICTURE="grim pictures/sway\${NAME:+-\$NAME}.png"
     ;;

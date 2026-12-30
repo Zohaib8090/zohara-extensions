@@ -50,7 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare Arch
         run: |
-          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu dbus sway grim kwin spectacle imagemagick
+          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu dbus sway swaybg grim kwin spectacle imagemagick
           useradd -m tester && chown -R tester .
       - name: Build and install the packages
         run: |
