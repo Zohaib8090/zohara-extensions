@@ -44,11 +44,12 @@ fn main() -> zohara_extension::Result {
             Event::Move(t) => app.moved(&t),
             Event::Up(t) => app.up(t.touch),
             Event::Cancel(touch) => app.cancel(touch),
-            Event::Quiet => Vec::new(),
             Event::Refused(_, why) => {
                 eprintln!("refused: {why}");
                 Vec::new()
             }
+            // nothing happened, or nothing for this one
+            _ => Vec::new(),
         };
         // also while other fingers have much to say
         if last.elapsed() >= TICK && app.ticks() {

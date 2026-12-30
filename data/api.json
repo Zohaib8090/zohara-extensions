@@ -14,7 +14,7 @@
     "keys": {
       "permission": {
         "title": "Press keys",
-        "explain": "Presses keys in the program you are using, while your finger is on one of its buttons. Allow this only for extensions you trust: with keys, commands can be typed too"
+        "explain": "Presses keys in the program you are using, while your finger is on one of its buttons or you hold one of a game controller. Allow this only for extensions you trust: with keys, commands can be typed too"
       },
       "versions": {
         "1": { "KDE": ["kde-fake-input", "virtual-keyboard"], "*": ["virtual-keyboard"] }
@@ -23,10 +23,19 @@
     "pointer": {
       "permission": {
         "title": "Move the pointer and click",
-        "explain": "Moves the pointer, clicks and scrolls like a mouse, while your finger is on one of its controls. Allow this only for extensions you trust: a click can confirm things"
+        "explain": "Moves the pointer, clicks and scrolls like a mouse, while your finger is on one of its controls or you hold a button of a game controller. Allow this only for extensions you trust: a click can confirm things"
       },
       "versions": {
         "1": { "KDE": ["kde-fake-input", "virtual-pointer"], "*": ["virtual-pointer"] }
+      }
+    },
+    "controller": {
+      "permission": {
+        "title": "Use game controllers",
+        "explain": "Hears the buttons and sticks of your game controllers, and can keep them from other programs. It cannot hear a keyboard or a mouse"
+      },
+      "versions": {
+        "1": { "*": ["evdev"] }
       }
     }
   }

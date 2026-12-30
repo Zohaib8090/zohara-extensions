@@ -1,38 +1,43 @@
 //! The whole of it: the real host, the real sandbox and the real touch controls, on a stand-in for the desktop. A finger goes down on the
 //! screen, and a key comes out.
 
+mod controller;
 mod desktop;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use controller::{DUALSENSE, DualSense, Logind, Made};
 use desktop::Desktop;
 use serde_json::{Value, json};
 
 const TOUCH: &str = "os.zohara.touch-controls";
+const CONTROLLER: &str = "os.zohara.controller-to-keys";
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 struct World {
     folder: PathBuf,
     desktop: Desktop,
     host: Option<Child>,
+    /// Where it finds `logind`: usually nowhere, so that nothing depends on the computer that the test runs on.
+    bus: String,
 }
 
-/// The program of the touch controls. Cargo does not build it for the tests of another crate.
-fn touch_controls() -> &'static Path {
+/// The folder with the programs of the extensions. Cargo does not build them for the tests of another crate.
+fn programs() -> &'static Path {
     static BUILT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     BUILT.get_or_init(|| {
         let folder = Path::new(env!("CARGO_BIN_EXE_zohara-extensions")).parent().unwrap();
         let mut cargo = Command::new(env!("CARGO"));
         cargo
-            .args(["build", "--quiet", "--locked", "-p", "touch-controls", "--target-dir"])
+            .args(["build", "--quiet", "--locked", "-p", "touch-controls", "-p", "controller-to-keys", "--target-dir"])
             .arg(folder.parent().unwrap());
         if folder.ends_with("release") {
             cargo.arg("--release");
         }
         assert!(cargo.status().unwrap().success());
-        folder.join("touch-controls")
+        folder.to_owned()
     })
 }
 
@@ -43,15 +48,20 @@ impl World {
             std::fs::create_dir_all(folder.join(made)).unwrap();
         }
         let desktop = Desktop::open(&folder.join("run/wayland-0"), keyboard);
-        Self { folder, desktop, host: None }
+        Self { folder, desktop, host: None, bus: "unix:path=/nowhere".into() }
     }
 
     fn with_touch_controls(self) -> Self {
-        let to = self.folder.join("extensions").join(TOUCH);
+        self.with(TOUCH, "touch-controls")
+    }
+
+    /// One of the extensions here.
+    fn with(self, id: &str, name: &str) -> Self {
+        let to = self.folder.join("extensions").join(id);
         std::fs::create_dir_all(&to).unwrap();
-        let from = Path::new(REPOSITORY).join("extensions/touch-controls/extension.json");
+        let from = Path::new(REPOSITORY).join("extensions").join(name).join("extension.json");
         std::fs::copy(from, to.join("extension.json")).unwrap();
-        std::fs::copy(touch_controls(), to.join("touch-controls")).unwrap();
+        std::fs::copy(programs().join(name), to.join(name)).unwrap();
         self
     }
 
@@ -86,7 +96,8 @@ impl World {
         c.env_clear().env("HOME", &self.folder).env("XDG_CONFIG_HOME", self.folder.join("config"));
         c.env("XDG_RUNTIME_DIR", self.folder.join("run"))
             .env("WAYLAND_DISPLAY", "wayland-0")
-            .env("XDG_CURRENT_DESKTOP", "Zohara");
+            .env("XDG_CURRENT_DESKTOP", "Zohara")
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &self.bus);
         c.stdin(Stdio::null());
         c
     }
@@ -360,7 +371,9 @@ fn a_desktop_without_a_way_to_press_keys() {
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
-    assert_eq!(w.status()["apis"], json!({"overlay/1": "layer-shell", "keys/1": null, "pointer/1": null}));
+    let mut apis = w.status()["apis"].clone();
+    apis.as_object_mut().unwrap().remove("controller/1");
+    assert_eq!(apis, json!({"overlay/1": "layer-shell", "keys/1": null, "pointer/1": null}));
 }
 
 #[test]
@@ -460,4 +473,175 @@ fn there_is_only_one_host() {
     wait("it runs", || w.status() != Value::Null);
     let second = w.command().output().unwrap();
     assert!(!second.status.success() && String::from_utf8_lossy(&second.stderr).contains("running already"));
+}
+
+impl World {
+    /// With the controller extension, allowed everything it asks for, and running.
+    fn playing(name: &str, bus: Option<&Logind>) -> Self {
+        let mut w = World::new(name, true).with(CONTROLLER, "controller-to-keys");
+        if let Some(bus) = bus {
+            w.bus = bus.address.clone();
+        }
+        w.allow(CONTROLLER, &["controller", "keys", "overlay", "pointer"]);
+        w.start();
+        wait("its small button", || w.desktop.seen().shown == 1);
+        w
+    }
+
+    /// Whether the host has this file open.
+    fn has_open(&self, file: &Path) -> bool {
+        let files = std::fs::read_dir(format!("/proc/{}/fd", self.host.as_ref().unwrap().id())).unwrap().flatten();
+        files.filter_map(|f| std::fs::read_link(f.path()).ok()).any(|to| to == file)
+    }
+
+    fn tap(&self, x: f64, y: f64) {
+        assert!(self.desktop.down(0, x, y), "nothing at {x} {y}");
+        self.desktop.up(0);
+        a_moment();
+    }
+}
+
+const A: u16 = 0x130;
+
+#[test]
+#[ignore = "needs /dev/uinput, and to be allowed to open the controller it makes"]
+fn a_controller_presses_keys() {
+    let mut w = World::playing("controller", None);
+    // plugged in while it runs, together with something that could hear somebody type
+    let (mut pad, mut keyboard) = (Made::xbox(), Made::keyboard());
+    let (its_file, no_controller) = (pad.file(), keyboard.file());
+    wait("the controller is open", || w.has_open(&its_file));
+    a_moment();
+    keyboard.key(A, true);
+    keyboard.key(30, true);
+    pad.key(A, true);
+    wait("Space goes down", || w.keys() == [(57, true)]);
+    assert!(!w.has_open(&no_controller), "a keyboard is never opened, whatever else it is");
+    pad.key(A, false);
+    wait("Space goes up", || w.keys() == [(57, true), (57, false)]);
+
+    // forward and to the right, then a click with a trigger while it looks around
+    pad.axis(1, -32768);
+    wait("W", || w.keys().last() == Some(&(17, true)));
+    pad.axis(0, 32767);
+    wait("and D", || w.keys().last() == Some(&(32, true)));
+    pad.axis(3, 32767);
+    wait("the pointer goes and goes", || w.desktop.seen().moved.0 > 300.0);
+    pad.axis(5, 255);
+    wait("the left button", || w.desktop.seen().buttons == [(0x110, true)]);
+    pad.axis(16, -1);
+    wait("the cross: 2", || w.keys().last() == Some(&(3, true)));
+    pad.axis(3, 0);
+    a_moment();
+    let moved = w.desktop.seen().moved;
+    a_moment();
+    assert_eq!(w.desktop.seen().moved, moved, "it rests with the stick");
+
+    // unplugged with all of this held
+    drop(pad);
+    wait("everything goes up", || w.keys().iter().filter(|(_, down)| !down).count() == 4);
+    assert_eq!(w.desktop.seen().buttons, [(0x110, true), (0x110, false)]);
+    let mut again = Made::xbox();
+    let file = again.file();
+    wait("it is heard again", || w.has_open(&file));
+    a_moment();
+    again.key(A, true);
+    wait("Space", || w.keys().last() == Some(&(57, true)));
+
+    // the permission is taken back, and the controller is let go
+    w.allow(CONTROLLER, &["keys", "overlay", "pointer"]);
+    wait("Space goes up", || w.keys().last() == Some(&(57, false)));
+    wait("nobody listens", || !w.has_open(&file));
+    w.allow(CONTROLLER, &["controller", "keys", "overlay", "pointer"]);
+    wait("and again", || w.has_open(&file));
+    w.choose(json!({"format": 1, "enabled": true, "extensions": {CONTROLLER: {"on": false}}}));
+    wait("switched off", || !w.has_open(&file));
+    assert_eq!(w.desktop.seen().wrong, [""; 0]);
+}
+
+#[test]
+#[ignore = "needs /dev/uinput, and to be allowed to open the controller it makes"]
+fn what_a_button_does_is_changed_on_the_screen_and_kept() {
+    let w = World::playing("remap", None);
+    let mut pad = Made::xbox();
+    let file = pad.file();
+    wait("the controller is open", || w.has_open(&file));
+    a_moment();
+    w.tap(640.0 + 130.0, 27.0); // the small button
+    // B itself says that it is the one to change
+    pad.key(0x131, true);
+    a_moment();
+    pad.key(0x131, false);
+    a_moment();
+    w.tap(336.0, 386.0); // Q
+    w.tap(381.0, 27.0); // Back
+    w.tap(461.0, 27.0); // Done
+    assert_eq!(w.keys(), [], "nothing was pressed on the way");
+    pad.key(0x131, true);
+    wait("Q", || w.keys() == [(16, true)]);
+    let kept: Value = serde_json::from_str(&w.kept(CONTROLLER, "sets.json")).unwrap();
+    assert_eq!(kept["sets"][0]["buttons"]["east"]["keys"], json!(["Q"]));
+}
+
+#[test]
+#[ignore = "needs /dev/uinput, and to be allowed to open the controller it makes"]
+fn a_controller_does_not_type_on_a_locked_screen() {
+    let logind = Logind::start();
+    let w = World::playing("locked", Some(&logind));
+    let mut pad = Made::xbox();
+    let file = pad.file();
+    wait("the controller is open", || w.has_open(&file));
+    a_moment();
+    pad.key(A, true);
+    wait("Space goes down", || w.keys() == [(57, true)]);
+    logind.locks(true);
+    wait("Space goes up", || w.keys() == [(57, true), (57, false)]);
+    wait("nobody listens", || !w.has_open(&file));
+    pad.key(A, false);
+    pad.key(A, true);
+    pad.key(A, false);
+    a_moment();
+    assert_eq!(w.keys().len(), 2);
+    logind.locks(false);
+    wait("it is heard again", || w.has_open(&file));
+    a_moment();
+    pad.key(A, true);
+    wait("Space", || w.keys().len() == 3);
+}
+
+/// Through the driver that a real one has.
+#[test]
+#[ignore = "needs /dev/uhid, and to be allowed to open the controller it makes"]
+fn a_playstation_controller() {
+    let w = World::playing("playstation", None);
+    let mut pad = DualSense::plug_in();
+    let its_name = |n: &str| std::fs::read_to_string(format!("/sys/class/input/{n}/device/name")).unwrap_or_default();
+    let open = || {
+        let files = std::fs::read_dir("/dev/input").unwrap().flatten().map(|f| f.path());
+        let names = files.filter(|f| w.has_open(f)).map(|f| its_name(f.file_name().unwrap().to_str().unwrap()));
+        names.map(|n| n.trim().to_owned()).collect::<Vec<_>>()
+    };
+    wait("the controller is open", || !open().is_empty());
+    assert_eq!(open(), [DUALSENSE], "and not its touchpad or its sensors");
+    a_moment();
+    pad.report(|_| {});
+    // the cross, then the triangle, which is at the top
+    pad.report(|r| r[8] = 0x28);
+    wait("Space", || w.keys() == [(57, true)]);
+    pad.report(|r| r[8] = 0x88);
+    wait("E", || w.keys().last() == Some(&(18, true)));
+    pad.report(|r| r[8] = 0x48);
+    wait("C", || w.keys().last() == Some(&(46, true)));
+    // the cross to the left, and the left stick up
+    pad.report(|r| r[8] = 0x06);
+    wait("2", || w.keys().last() == Some(&(3, true)));
+    pad.report(|r| r[2] = 0);
+    wait("W", || w.keys().last() == Some(&(17, true)));
+    pad.report(|r| (r[3], r[6]) = (0xff, 0xff));
+    wait("the pointer and a click", || {
+        let seen = w.desktop.seen();
+        seen.moved.0 > 100.0 && seen.moved.1 == 0.0 && seen.buttons == [(0x110, true)]
+    });
+    pad.report(|_| {});
+    wait("everything up", || w.keys().iter().filter(|(_, down)| !down).count() == 5);
 }

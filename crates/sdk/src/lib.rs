@@ -27,6 +27,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+pub use zohara_extension_protocol::controller;
+use zohara_extension_protocol::controller::{Connected, Gone, Listen, Press, Pull, Tilt};
 pub use zohara_extension_protocol::icons;
 pub use zohara_extension_protocol::overlay::{Color, Control, Icon, Look, Part, Scene, Shape, Style, Touch};
 pub use zohara_extension_protocol::pointer::Button;
@@ -48,6 +50,15 @@ pub enum Event {
     Up(Touch),
     /// The desktop took this finger away.
     Cancel(u32),
+    /// A controller is there, after [`Extension::listen`].
+    Connected(Connected),
+    /// It is not there any more, or nobody is to hear it now. Whatever was held on it is not.
+    Gone(u32),
+    /// A button of a controller went down or up.
+    ButtonDown(Press),
+    ButtonUp(Press),
+    Tilt(Tilt),
+    Pull(Pull),
     /// The call with this number was refused.
     Refused(u64, Error),
     /// Nothing happened for as long as [`Extension::next_within`] was told to wait.
@@ -146,6 +157,15 @@ impl<W: Write> Extension<W> {
     pub fn scroll(&mut self, x: i32, y: i32) -> Result {
         self.call("pointer/1.scroll", json!({ "x": x, "y": y })).map(drop)
     }
+
+    /// Hears the controllers from now on. With `alone` other programs do not.
+    pub fn listen(&mut self, alone: bool) -> Result {
+        self.call("controller/1.listen", Listen { alone }).map(drop)
+    }
+
+    pub fn stop_listening(&mut self) -> Result {
+        self.call("controller/1.stop", Value::Null).map(drop)
+    }
 }
 
 fn read(message: Message) -> Option<Event> {
@@ -162,6 +182,12 @@ fn read(message: Message) -> Option<Event> {
         "overlay/1.move" => Event::Move(touch(with)?),
         "overlay/1.up" => Event::Up(touch(with)?),
         "overlay/1.cancel" => Event::Cancel(with["touch"].as_u64()?.try_into().ok()?),
+        "controller/1.connected" => Event::Connected(serde_json::from_value(with).ok()?),
+        "controller/1.gone" => Event::Gone(serde_json::from_value::<Gone>(with).ok()?.controller),
+        "controller/1.down" => Event::ButtonDown(serde_json::from_value(with).ok()?),
+        "controller/1.up" => Event::ButtonUp(serde_json::from_value(with).ok()?),
+        "controller/1.tilt" => Event::Tilt(serde_json::from_value(with).ok()?),
+        "controller/1.pull" => Event::Pull(serde_json::from_value(with).ok()?),
         _ => return None,
     })
 }

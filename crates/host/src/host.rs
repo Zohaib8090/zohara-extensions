@@ -18,9 +18,11 @@ use zohara_extension_protocol::choices::{self, Choice, Choices};
 use zohara_extension_protocol::manifest::Manifest;
 use zohara_extension_protocol::{Error, Message};
 
+use crate::controllers::{self, Controllers, Said};
 use crate::hub::{Effect, Hub};
 use crate::runner::{Ending, Runner};
 use crate::screen::{Answered, Heard, Screen};
+use crate::session;
 
 const OFTEN: Duration = Duration::from_millis(100);
 /// Starts within `WITHIN` after which it is left alone.
@@ -49,6 +51,9 @@ struct Process {
 pub struct Host {
     setup: Setup,
     screen: Screen,
+    controllers: Controllers,
+    /// Where the event loop hears each of them.
+    controller_lines: BTreeMap<u32, RegistrationToken>,
     hub: Hub,
     answered: Answered,
     choices: Choices,
@@ -126,7 +131,9 @@ pub fn run(setup: Setup) -> Result<(), String> {
     let _lock = only_one(&runtime)?;
     let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let parts = |api: &str, version| setup.apis.parts(api, version, &desktops).unwrap_or_default().to_vec();
-    let (connection, queue, screen, answered) = Screen::connect(parts)?;
+    let (connection, queue, screen, mut answered) = Screen::connect(parts)?;
+    let evdev = parts("controller", 1).into_iter().find(|p| p == "evdev" && Path::new(controllers::FILES).is_dir());
+    answered.insert(("controller".into(), 1), evdev);
     for ((api, version), by) in &answered {
         log(&format!("{api}/{version}: {}", by.as_deref().unwrap_or("nothing on this desktop answers it")));
     }
@@ -148,18 +155,40 @@ pub fn run(setup: Setup) -> Result<(), String> {
     let watched = Generic::new(watch, Interest::READ, Mode::Level);
     handle
         .insert_source(watched, |_, fd, host| {
-            let mut block = [0; 4096];
-            while matches!(rustix::io::read(&*fd, &mut block), Ok(1..)) {}
+            read_all(fd);
             host.read_choices();
             Ok(PostAction::Continue)
         })
         .map_err(|e| failed(e.error))?;
+
+    if answered[&("controller".into(), 1)].is_some() {
+        let plugged = Generic::new(watch_controllers()?, Interest::READ, Mode::Level);
+        handle
+            .insert_source(plugged, |_, fd, host| {
+                read_all(fd);
+                host.look_for_controllers();
+                Ok(PostAction::Continue)
+            })
+            .map_err(|e| failed(e.error))?;
+        let (tell, away) = calloop::channel::channel();
+        session::watch(tell);
+        handle
+            .insert_source(away, |said, (), host| {
+                if let calloop::channel::Event::Msg(away) = said {
+                    let effects = host.hub.away(away);
+                    host.carry_out(effects);
+                }
+            })
+            .map_err(|e| e.error.to_string())?;
+    }
 
     let there = answered.iter().filter(|(_, by)| by.is_some()).map(|(api, _)| api.clone());
     let mut host = Host {
         hub: Hub::new(there.collect::<Vec<_>>()),
         setup,
         screen,
+        controllers: Controllers::default(),
+        controller_lines: BTreeMap::new(),
         answered,
         choices,
         processes: BTreeMap::new(),
@@ -176,6 +205,21 @@ pub fn run(setup: Setup) -> Result<(), String> {
     let _ = events.dispatch(Duration::ZERO, &mut host);
     let _ = std::fs::remove_file(runtime.join("status.json"));
     result
+}
+
+/// What `inotify` says is only that something changed.
+fn read_all(fd: &OwnedFd) {
+    let mut block = [0; 4096];
+    while matches!(rustix::io::read(fd, &mut block), Ok(1..)) {}
+}
+
+/// Hears of controllers that are plugged in. Their files are there a moment before this person may open them, which is one more change.
+fn watch_controllers() -> Result<OwnedFd, String> {
+    use inotify::{CreateFlags, WatchFlags};
+    let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).map_err(|e| e.to_string())?;
+    inotify::add_watch(&fd, controllers::FILES, WatchFlags::CREATE | WatchFlags::ATTRIB)
+        .map_err(|e| format!("{}: {e}", controllers::FILES))?;
+    Ok(fd)
 }
 
 fn watch(setup: &Setup) -> Result<OwnedFd, String> {
@@ -397,6 +441,33 @@ impl Host {
         }
     }
 
+    fn look_for_controllers(&mut self) {
+        for (number, said) in self.controllers.look() {
+            let Some(line) = self.controllers.line(number) else { continue };
+            let source = Generic::new(line, Interest::READ, Mode::Level);
+            let heard = self.handle.insert_source(source, move |_, _, host| Ok(host.listen_to_controller(number)));
+            match heard {
+                Ok(token) => drop(self.controller_lines.insert(number, token)),
+                Err(e) => log(&format!("a controller cannot be heard: {}", e.error)),
+            }
+            self.heard(said);
+        }
+    }
+
+    fn listen_to_controller(&mut self, number: u32) -> PostAction {
+        let (all, gone) = self.controllers.read(number);
+        if gone {
+            self.controller_lines.remove(&number);
+        }
+        all.into_iter().for_each(|said| self.heard(said));
+        if gone { PostAction::Remove } else { PostAction::Continue }
+    }
+
+    fn heard(&mut self, said: Said) {
+        let effects = self.hub.controller(said, Instant::now());
+        self.carry_out(effects);
+    }
+
     fn carry_out(&mut self, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
@@ -405,6 +476,17 @@ impl Host {
                 Effect::Button(code, down) => self.screen.button(code, down),
                 Effect::Move(by) => self.screen.move_pointer(by),
                 Effect::Scroll(by) => self.screen.scroll(by),
+                Effect::Controllers(wants) => {
+                    self.controllers.want(wants);
+                    if wants.is_some() {
+                        // from the loop and not from here: whoever asked hears the answer first
+                        self.handle.insert_idle(Self::look_for_controllers);
+                    } else {
+                        for token in std::mem::take(&mut self.controller_lines).into_values() {
+                            self.handle.remove(token);
+                        }
+                    }
+                }
                 Effect::Tell(id, message) => {
                     let told = self.processes.get_mut(&id).map(|p| p.runner.tell(&message));
                     self.unless_fault(&id, told);

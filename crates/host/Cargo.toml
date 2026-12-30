@@ -11,6 +11,8 @@ publish.workspace = true
 ab_glyph = "0.2"
 calloop = { version = "0.14", features = ["signals"] }
 calloop-wayland-source = "0.4"
+dbus = "0.9"
+evdev = "0.13"
 fontdb = "0.23"
 rustix = { version = "1", features = ["fs", "process"] }
 serde.workspace = true

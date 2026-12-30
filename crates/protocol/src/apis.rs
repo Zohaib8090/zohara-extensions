@@ -64,6 +64,7 @@ mod tests {
         assert_eq!(apis.parts("keys", 1, "Zohara").unwrap(), ["virtual-keyboard"]);
         assert_eq!(apis.parts("keys", 1, "sway:wlroots").unwrap(), ["virtual-keyboard"]);
         assert_eq!(apis.parts("overlay", 1, "").unwrap(), ["layer-shell"]);
+        assert_eq!(apis.parts("controller", 1, "KDE").unwrap(), ["evdev"]);
         assert!(apis.parts("keys", 2, "KDE").is_none());
         assert!(apis.parts("microphone", 1, "KDE").is_none());
     }

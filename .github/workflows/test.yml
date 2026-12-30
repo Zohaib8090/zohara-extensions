@@ -20,12 +20,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
-      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev bubblewrap fonts-dejavu-core
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libdbus-1-dev pkg-config dbus bubblewrap fonts-dejavu-core
       # Ubuntu, unlike Arch, does not let a program make a sandbox without a rule for it
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - run: cargo test --locked --no-fail-fast
+      # controllers that are not there, through Linux's own input system and, for one of them, its driver
+      - name: With controllers
+        if: ${{ !cancelled() }}
+        run: |
+          echo 'SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_JOYSTICK}=="1", MODE="0666"' | sudo tee /etc/udev/rules.d/99-test.rules
+          sudo udevadm control --reload
+          sudo modprobe -a uinput uhid hid-playstation
+          sudo chmod 666 /dev/uinput /dev/uhid
+          cargo test --locked -p zohara-extensions --test whole -- --ignored --test-threads=1
 
   desktops:
     name: The packages on real desktops

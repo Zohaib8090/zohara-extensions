@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "os.zohara.controller-to-keys",
+  "name": "Controller to keys",
+  "summary": "Play games that only know a keyboard and a mouse with your game controller",
+  "publisher": "Zohara",
+  "version": "0.4.0",
+  "run": "controller-to-keys",
+  "needs": { "controller": 1, "keys": 1, "overlay": 1 },
+  "can-use": { "pointer": 1 }
+}

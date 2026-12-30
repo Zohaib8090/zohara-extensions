@@ -2,6 +2,7 @@
 
 pub mod apis;
 pub mod choices;
+pub mod controller;
 pub mod icons;
 pub mod keys;
 pub mod manifest;

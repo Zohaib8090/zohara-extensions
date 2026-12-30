@@ -1,0 +1,16 @@
+[package]
+name = "controller-to-keys"
+description = "Plays games that only know a keyboard and a mouse with a game controller"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+zohara-extension.workspace = true
+
+[lints]
+workspace = true
