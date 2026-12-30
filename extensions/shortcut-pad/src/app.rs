@@ -1103,10 +1103,10 @@ mod tests {
                 check(&app);
                 tap(&mut app, "begin 1");
             }
-            for group in 0..GROUPS.len() {
+            for (group, (_, all)) in GROUPS.iter().enumerate() {
                 app.go(Page::Add(0, group));
                 check(&app);
-                for n in 0..GROUPS[group].1.len() {
+                for n in 0..all.len() {
                     if app.layout.has_room() {
                         tap(&mut app, &format!("ready {n}"));
                     }

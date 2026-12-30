@@ -471,7 +471,10 @@ fn the_shortcut_pad_works_in_a_text_editor() {
     let file = std::env::temp_dir().join("shortcut-pad.txt");
     std::fs::write(&file, TEXT).unwrap();
     let editor = std::env::var("ZOHARA_EDITOR").expect("the text editor");
-    let _editor = Host(Command::new(editor).arg(&file).spawn().unwrap());
+    // what the desktop tells it, for when something goes wrong
+    let log = std::fs::File::create("pictures/editor.log").or_else(|_| std::fs::File::create("/dev/null")).unwrap();
+    let mut command = Command::new(editor);
+    let _editor = Host(command.arg(&file).env("WAYLAND_DEBUG", "1").stderr(log).spawn().unwrap());
     std::thread::sleep(Duration::from_secs(5));
     let _host = Host::start();
     flush();

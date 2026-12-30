@@ -76,4 +76,5 @@ else
   [ -n "$socket" ] || { echo "the compositor did not start"; cat "pictures/$which.log"; exit 1; }
   sleep 2
 fi
-WAYLAND_DISPLAY=$socket "$test" "$only" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220; exit 1; }
+WAYLAND_DISPLAY=$socket "$test" "$only" --ignored --nocapture || { grep -a 'wl_pointer\|wl_touch\|virtual_keyboard\|wl_keyboard\|input_region\|zohara-' pictures/"$which"*.log | grep -v 'wl_pointer.*frame' | tail -150 | cut -c1-220
+  [ "$what" = touch-controls ] || grep -a 'wl_keyboard\|data_device\|wl_touch\|wl_seat' pictures/editor.log | grep -v keymap | cut -c1-160 | (head -40; echo ...; tail -80); exit 1; }
