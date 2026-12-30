@@ -220,7 +220,7 @@ impl App {
             let (_, name) = names::printed(kind, button);
             let from = x - (TAG + 4.0 + wide) / 2.0;
             let tag = s.put(&format!("tag {button}"), at((from + TAG / 2.0, y)), (TAG * k, 36.0 * k));
-            (tag.label, tag.style, tag.look) = (name, Style::Outline, look(button));
+            (tag.label, tag.style, tag.look) = (name, Style::Solid, look(button));
             let does = s.put(&format!("part {button}"), at((from + TAG + 4.0 + wide / 2.0, y)), (wide * k, 36.0 * k));
             does.look = look(button);
             match &keys(button)[..] {
