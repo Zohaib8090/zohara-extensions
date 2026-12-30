@@ -7,6 +7,7 @@ which=$1
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d); chmod 700 "$XDG_RUNTIME_DIR"
 mkdir -p pictures
 export ZOHARA_EXTENSIONS=/usr/bin/zohara-extensions ZOHARA_TRY=/usr/share/zohara/extensions/os.zohara.touch-controls
+export ZOHARA_CHAT=/usr/share/zohara/extensions/os.zohara.stream-chat
 test=$(cargo test --locked --no-run -p zohara-extensions --test live --message-format=json 2>/dev/null | sed -n 's/.*"executable":"\([^"]*live-[^"]*\)".*/\1/p' | tail -1)
 [ -x "$test" ] || { echo "the test was not built"; exit 1; }
 
@@ -36,4 +37,4 @@ for _ in $(seq 100); do
 done
 [ -n "$socket" ] || { echo "$which did not start"; cat "pictures/$which.log"; exit 1; }
 sleep 1
-WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture || { tail -40 "pictures/$which.log"; exit 1; }
+WAYLAND_DISPLAY=$socket "$test" --ignored --nocapture --test-threads 1 || { tail -40 "pictures/$which.log"; exit 1; }

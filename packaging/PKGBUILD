@@ -1,7 +1,7 @@
 # Maintainer: Zohaib Baig
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
-pkgname=(zohara-extensions zohara-extension-touch-controls)
+pkgname=(zohara-extensions zohara-extension-touch-controls zohara-extension-stream-chat)
 pkgver=${_PKGVER:-0.1.0}
 pkgrel=1
 arch=(x86_64)
@@ -17,7 +17,8 @@ build() {
 
 package_zohara-extensions() {
   pkgdesc="Runs Zohara Extensions, each in its own sandbox and with the permissions given in Settings"
-  depends=(bubblewrap libxkbcommon gcc-libs ttf-font)
+  depends=(bubblewrap ca-certificates libxkbcommon gcc-libs ttf-font)
+  optdepends=('noto-fonts-emoji: emoji in boxes with writing')
   cd "$startdir/.."
   install -Dm755 target/release/zohara-extensions -t "$pkgdir/usr/bin/"
   install -Dm644 data/api.json "$pkgdir/usr/share/zohara/extensions-api.json"
@@ -32,5 +33,16 @@ package_zohara-extension-touch-controls() {
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.touch-controls"
   install -Dm755 target/release/touch-controls -t "$to/"
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+package_zohara-extension-stream-chat() {
+  pkgdesc="Your viewers' live chat from Twitch and YouTube, see-through over the game"
+  license=(MIT)
+  depends=(zohara-extensions gcc-libs)
+  cd "$startdir/.."
+  local to="$pkgdir/usr/share/zohara/extensions/os.zohara.stream-chat"
+  install -Dm755 target/release/stream-chat -t "$to/"
+  install -Dm644 extensions/stream-chat/extension.json extensions/stream-chat/services.json -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

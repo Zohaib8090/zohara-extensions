@@ -39,20 +39,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare Arch
         run: |
-          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu dbus sway grim kwin spectacle
+          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu noto-fonts noto-fonts-emoji dbus sway grim kwin spectacle imagemagick
           useradd -m tester && chown -R tester .
       - name: Build and install the packages
         run: |
           cd packaging
           su tester -c 'makepkg --noconfirm'
           pacman -U --noconfirm ./*.pkg.tar.zst
-          zohara-extensions check /usr/share/zohara/extensions/os.zohara.touch-controls
+          for e in /usr/share/zohara/extensions/*; do zohara-extensions check "$e"; done
           su tester -c 'cd .. && cargo test --locked --no-run -p zohara-extensions --test live'
       - name: On Sway
         run: su tester -c 'bash tests/on-desktop.sh sway'
       - name: On KWin
         if: ${{ !cancelled() }}
         run: su tester -c 'bash tests/on-desktop.sh kwin'
+      - name: The pictures, for whoever cannot fetch them
+        if: ${{ !cancelled() }}
+        run: cd pictures && for p in *.png; do echo "PICTURE $p $(magick "$p" -quality 88 jpg:- | base64 -w0)"; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
