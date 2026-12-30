@@ -1,6 +1,8 @@
 # Write an extension
 
-An extension is a folder:
+To change how the on-screen keyboard looks, no program is needed: [a keyboard theme](KEYBOARD-THEMES.md) is two short files.
+
+Any other extension is a folder:
 
 ```
 extension.json

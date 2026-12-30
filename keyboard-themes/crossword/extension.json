@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "os.zohara.keyboard-crossword",
+  "name": "Crossword",
+  "summary": "Squares that touch, white for letters and black for the rest",
+  "publisher": "Zohara",
+  "version": "1.0",
+  "keyboard-theme": "theme.json"
+}

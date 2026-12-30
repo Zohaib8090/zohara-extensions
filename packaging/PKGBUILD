@@ -1,7 +1,9 @@
 # Maintainer: Zohaib Baig
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
-pkgname=(zohara-extensions zohara-extension-touch-controls)
+# the folders of keyboard-themes: each is an extension, and a package, of its own
+_themes=(big-print blueprint crossword desk-keys green-screen quiet truck-art typewriter)
+pkgname=(zohara-extensions zohara-extension-touch-controls "${_themes[@]/#/zohara-extension-keyboard-}")
 pkgver=${_PKGVER:-0.1.0}
 pkgrel=1
 arch=(x86_64)
@@ -34,3 +36,18 @@ package_zohara-extension-touch-controls() {
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
+
+_keyboard_theme() {
+  cd "$startdir/.."
+  local from="keyboard-themes/$1"
+  local to="$pkgdir/usr/share/zohara/extensions/os.zohara.keyboard-$1"
+  pkgdesc="Keyboard theme: $(sed -n 's/^  "summary": "\(.*\)",$/\1/p' "$from/extension.json")"
+  # the switch in Settings that turns extensions on comes with this
+  depends=(zohara-extensions)
+  install -Dm644 "$from/extension.json" "$from/theme.json" -t "$to/"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}
+
+for _theme in "${_themes[@]}"; do
+  eval "package_zohara-extension-keyboard-$_theme() { _keyboard_theme $_theme; }"
+done

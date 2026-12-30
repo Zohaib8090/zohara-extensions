@@ -61,7 +61,9 @@ fn start() -> Result<(), String> {
         }
         ["try", folder] => {
             let folder = std::fs::canonicalize(folder).map_err(|e| format!("{folder}: {e}"))?;
-            Manifest::read(&folder, true)?;
+            if Manifest::read(&folder, true)?.run.is_none() {
+                return Err("a keyboard theme has nothing to run: use check, and choose it in Settings".into());
+            }
             run(Setup { apis: apis()?, extensions: folder, choices: None })
         }
         ["--version"] => {

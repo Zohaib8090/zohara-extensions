@@ -13,6 +13,8 @@ The tests put a finger on the touch controls, and a window gets the key: on a st
 2. **The packages in Zohara's software source**, so that the switch in Settings can install the first one and the Store has something to show.
 3. **A real touch screen**, and real games.
 
+4. **More for keyboard themes**, if people ask: pictures behind the keys, and the same look for the lock screen's keyboard, which is another program.
+
 ## Not decided
 
 - **The license for people who write extensions.** The No-AI License forbids giving this code to AI tools. Many people write programs with such a tool, and
