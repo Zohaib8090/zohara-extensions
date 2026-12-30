@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "os.zohara.keyboard-big-print",
+  "name": "Big print",
+  "summary": "The largest letters and the strongest contrast, for tired eyes",
+  "publisher": "Zohara",
+  "version": "1.0",
+  "keyboard-theme": "theme.json"
+}

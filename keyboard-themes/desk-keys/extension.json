@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "os.zohara.keyboard-desk-keys",
+  "name": "Desk keys",
+  "summary": "Thick keys with the letters in the corner, as on an old office computer",
+  "publisher": "Zohara",
+  "version": "1.0",
+  "keyboard-theme": "theme.json"
+}

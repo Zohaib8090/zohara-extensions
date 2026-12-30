@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "os.zohara.keyboard-green-screen",
+  "name": "Green screen",
+  "summary": "Bright letters on black glass, or printed on striped paper in the light",
+  "publisher": "Zohara",
+  "version": "1.0",
+  "keyboard-theme": "theme.json"
+}

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "os.zohara.keyboard-quiet",
+  "name": "Quiet",
+  "summary": "Only the letters: no boxes around them until you press",
+  "publisher": "Zohara",
+  "version": "1.0",
+  "keyboard-theme": "theme.json"
+}

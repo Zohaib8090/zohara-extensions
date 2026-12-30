@@ -1,0 +1,62 @@
+name: Build Zohara Extensions
+
+# Builds and tests the packages and keeps them as the run's artifact. It does not publish: zohara-packages looks for finished builds of main
+# (its poll-extensions.yml) and sends the newest to the alpha channel. Its scripts/verify-source-run.sh knows this workflow by its name.
+
+on:
+  push:
+    # extensions-alpha only to try the build: nothing but main can be published
+    branches: [main, extensions-alpha]
+    paths-ignore: ['docs/**', '*.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  packages:
+    name: The packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+      # the tests make the same sandbox as the program
+      options: --privileged
+    steps:
+      - name: Prepare Arch as it is on users' computers
+        run: |
+          # the day of Arch that the update channels stand on, so that the programs fit the libraries there
+          D=$(curl -fsSL https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p')
+          [ -n "$D" ] || { echo "::error::could not read approved_date from zohara-pipeline"; exit 1; }
+          echo "Building against Arch as of $D"
+          echo "Server = https://archive.archlinux.org/repos/$D/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          pacman -Syyuu --noconfirm --needed base-devel git rust libxkbcommon bubblewrap ttf-dejavu dbus
+          useradd -m builder
+      - uses: actions/checkout@v4
+      - name: Test
+        run: |
+          chown -R builder:builder .
+          su builder -c 'cargo test --locked'
+      - name: Build
+        run: |
+          base=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          [ -n "$base" ] || { echo "::error::no version in Cargo.toml"; exit 1; }
+          # with the time of the build, so that each one is an update to the last
+          version=$base.$(date -u +%Y%m%d%H%M)
+          cd packaging
+          su builder -c "_PKGVER=$version makepkg --noconfirm"
+          ls -l ./*.pkg.tar.zst
+          # the program, the touch controls, Stream chat and one for each theme
+          [ "$(ls ./*.pkg.tar.zst | wc -l)" = $((3 + $(ls ../keyboard-themes | wc -l))) ]
+      - name: They install, and the extensions are good ones
+        run: |
+          pacman -U --noconfirm packaging/*.pkg.tar.zst
+          for e in /usr/share/zohara/extensions/*; do zohara-extensions check "$e"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zohara-extensions-arch-x86_64
+          path: packaging/*.pkg.tar.zst
+          if-no-files-found: error

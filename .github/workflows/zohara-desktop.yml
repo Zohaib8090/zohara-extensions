@@ -1,0 +1,58 @@
+name: On Zohara's desktop
+
+# Zohara's own compositor in a window of a Sway without a screen: a touch on a control has to reach a window as a key. Building the
+# compositor takes a while, so this runs only when something changed that could matter to it.
+
+on:
+  push:
+    paths:
+      - 'crates/host/**'
+      - 'data/api.json'
+      - 'tests/on-desktop.sh'
+      - '.github/workflows/zohara-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # the branch of zohara-desktop that its alpha packages are made of
+  DESKTOP: alpha
+
+jobs:
+  zohara:
+    name: A touch reaches a window as a key
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare Arch
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon bubblewrap ttf-dejavu dbus sway kwin grim \
+            libinput libglvnd mesa pam seatd systemd-libs wayland libpulse pixman imagemagick
+          useradd -m tester && chown -R tester .
+      - name: Build the compositor
+        run: |
+          git clone --depth 1 --branch "$DESKTOP" https://github.com/Zohaib8090/zohara-desktop /home/tester/zohara-desktop
+          chown -R tester /home/tester/zohara-desktop
+          su tester -c 'cd /home/tester/zohara-desktop/compositor && cargo build --locked --features nested,drm --bin zohara-session'
+      - name: Build and install the packages
+        run: |
+          cd packaging
+          su tester -c 'makepkg --noconfirm'
+          pacman -U --noconfirm ./*.pkg.tar.zst
+          su tester -c 'cd .. && cargo test --locked --no-run -p zohara-extensions --test live'
+      - name: On Zohara's desktop
+        run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara'
+      - name: The same with fingers, in a window of KWin
+        if: ${{ !cancelled() }}
+        run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara-touch'
+      - name: What it looked like
+        if: ${{ !cancelled() }}
+        run: |
+          grep 'zohara-' pictures/zohara.log | grep -v '@' || true
+          [ ! -f pictures/zohara.png ] || echo "PICTURE zohara $(magick pictures/zohara.png -quality 70 jpg:- | base64 -w0)"

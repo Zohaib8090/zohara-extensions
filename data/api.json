@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "about": "Which part of the system answers each API. The first one in a list that the desktop offers is used; * is for every other desktop. See docs/API.md.",
+  "apis": {
+    "overlay": {
+      "permission": {
+        "title": "Show controls on the screen",
+        "explain": "Draws buttons over your programs and hears touches on them. It cannot see anything else on the screen"
+      },
+      "versions": {
+        "1": { "*": ["layer-shell"] }
+      }
+    },
+    "keys": {
+      "permission": {
+        "title": "Press keys",
+        "explain": "Presses keys in the program you are using, while your finger is on one of its buttons. Allow this only for extensions you trust: with keys, commands can be typed too"
+      },
+      "versions": {
+        "1": { "KDE": ["kde-fake-input", "virtual-keyboard"], "*": ["virtual-keyboard"] }
+      }
+    },
+    "pointer": {
+      "permission": {
+        "title": "Move the pointer and click",
+        "explain": "Moves the pointer, clicks and scrolls like a mouse, while your finger is on one of its controls. Allow this only for extensions you trust: a click can confirm things"
+      },
+      "versions": {
+        "1": { "KDE": ["kde-fake-input", "virtual-pointer"], "*": ["virtual-pointer"] }
+      }
+    },
+    "text": {
+      "permission": {
+        "title": "Show writing on the screen",
+        "explain": "Shows boxes with writing over your programs, with the extension's name on them. Clicks and touches go through to the program below"
+      },
+      "versions": {
+        "1": { "*": ["layer-shell"] }
+      }
+    },
+    "network": {
+      "permission": {
+        "title": "Use the internet",
+        "explain": "Speaks with the servers that the extension names, and with no others. Whatever it knows, it can send to them"
+      },
+      "versions": {
+        "1": { "*": ["tls"] }
+      }
+    }
+  }
+}

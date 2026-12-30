@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "id": "os.zohara.keyboard-truck-art",
+  "name": "Truck art",
+  "summary": "Painted panels in the strong colours of the trucks on Karachi's roads",
+  "publisher": "Zohara",
+  "version": "1.0",
+  "keyboard-theme": "theme.json"
+}
