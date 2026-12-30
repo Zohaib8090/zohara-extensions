@@ -532,7 +532,7 @@ impl Ear {
         let already = std::fs::read_to_string(self.file.with_extension("at")).ok().and_then(|n| n.parse().ok());
         std::fs::write(self.file.with_extension("at"), all.len().to_string()).unwrap();
         let new = &all[already.unwrap_or(0) & !1..];
-        new.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap_or(0)
+        new.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b).unsigned_abs()).max().unwrap_or(0)
     }
 }
 

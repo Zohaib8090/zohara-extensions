@@ -52,8 +52,8 @@ pub fn read_wave(bytes: &[u8]) -> Result<Wave, String> {
                 if data.len() / 2 > LONGEST {
                     return Err("a sound is two seconds at most".into());
                 }
-                let one = |b: &[u8]| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0;
-                return Ok(data.chunks_exact(2).map(one).collect());
+                let one = |b: &[u8; 2]| f32::from(i16::from_le_bytes(*b)) / 32768.0;
+                return Ok(data.as_chunks().0.iter().map(one).collect());
             }
             b"data" => break,
             _ => {}
