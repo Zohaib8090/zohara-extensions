@@ -20,7 +20,7 @@ type Stream = StreamOwned<ServerConnection, TcpStream>;
 pub const SAID: [(&str, &str); 7] = [
     ("Hamza", "bhai kya scene hai 🔥🔥"),
     ("aisha_plays", "go left go left GO LEFT"),
-    ("علی رضا", "سلام، کیا حال ہے؟"),
+    ("علی_رضا", "سلام، کیا حال ہے؟"),
     ("Rahul", "सही है भाई, next level"),
     (
         "NightOwl92",
