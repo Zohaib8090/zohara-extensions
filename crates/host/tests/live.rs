@@ -373,6 +373,7 @@ fn stream_chat_over_a_window_that_fills_the_screen() {
         queue.roundtrip(state).unwrap();
         std::thread::sleep(Duration::from_millis(80));
         hand.up();
+        queue.roundtrip(state).unwrap();
         std::thread::sleep(Duration::from_millis(300));
         queue.roundtrip(state).unwrap();
         state.clicks - before
