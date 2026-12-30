@@ -250,6 +250,8 @@ fn the_mouse(glass: &Glass<'_>, queue: &mut EventQueue<State>, state: &mut State
     let pad = (0.2 * f64::from(state.size.0) - 30.0, 0.75 * f64::from(state.size.1) - 30.0);
     // to the left edge, wherever it was, and from there to the right until it is well over the window
     (0..5).for_each(|_| glass.slide(1, (pad.0 + 60.0, pad.1), (-150.0, 0.0)));
+    // new windows are in the middle of KWin's screen, and higher up on Zohara's: this is a height that both have
+    glass.slide(1, (pad.0, pad.1 + 40.0), (0.0, -100.0));
     let settle = |queue: &mut EventQueue<State>, state: &mut State| {
         std::thread::sleep(Duration::from_millis(100));
         queue.roundtrip(state).unwrap();
