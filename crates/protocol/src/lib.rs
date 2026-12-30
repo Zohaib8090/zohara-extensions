@@ -4,7 +4,9 @@ pub mod apis;
 pub mod choices;
 pub mod keys;
 pub mod manifest;
+pub mod network;
 pub mod overlay;
+pub mod text;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

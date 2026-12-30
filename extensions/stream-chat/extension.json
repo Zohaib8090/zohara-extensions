@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "os.zohara.stream-chat",
+  "name": "Stream chat",
+  "summary": "Your viewers' live chat from Twitch and YouTube, see-through over the game",
+  "publisher": "Zohara",
+  "version": "0.1.0",
+  "run": "stream-chat",
+  "needs": { "overlay": 1, "text": 1, "network": 1 },
+  "hosts": ["id.twitch.tv", "irc.chat.twitch.tv:6697", "youtube.googleapis.com"]
+}

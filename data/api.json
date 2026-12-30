@@ -19,6 +19,24 @@
       "versions": {
         "1": { "KDE": ["kde-fake-input", "virtual-keyboard"], "*": ["virtual-keyboard"] }
       }
+    },
+    "text": {
+      "permission": {
+        "title": "Show writing on the screen",
+        "explain": "Shows boxes with writing over your programs, with the extension's name on them. Clicks and touches go through to the program below"
+      },
+      "versions": {
+        "1": { "*": ["layer-shell"] }
+      }
+    },
+    "network": {
+      "permission": {
+        "title": "Use the internet",
+        "explain": "Speaks with the servers that the extension names, and with no others. Whatever it knows, it can send to them"
+      },
+      "versions": {
+        "1": { "*": ["tls"] }
+      }
     }
   }
 }

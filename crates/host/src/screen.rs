@@ -31,9 +31,11 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use zohara_extension_protocol::overlay::{Control, Shape, Touch};
+use zohara_extension_protocol::text::TextBox;
 
 use crate::draw;
 use crate::hub::Finger;
+use crate::text::{Canvas, Writer};
 use crate::typing::{Layout, Typing};
 
 /// The mouse counts as one more finger.
@@ -59,6 +61,8 @@ pub struct Screen {
     pointer: Option<WlPointer>,
     keyboard: Option<smithay_client_toolkit::reexports::client::protocol::wl_keyboard::WlKeyboard>,
     font: Option<FontVec>,
+    /// Made when there is something to write: it reads every typeface of the system.
+    writer: Option<Writer>,
     overlays: BTreeMap<String, Overlay>,
     /// Which control each finger went down on: the extension, the control and where its middle was.
     fingers: BTreeMap<u32, (String, String, (f64, f64))>,
@@ -72,6 +76,9 @@ struct Overlay {
     size: Option<(u32, u32)>,
     scale: i32,
     controls: Vec<Control>,
+    /// Boxes with writing, and the name on them. They are below the controls, and never take a touch.
+    boxes: Vec<TextBox>,
+    name: String,
     /// Drawn, and the desktop has not asked for the next picture yet.
     waiting: bool,
     changed: bool,
@@ -92,17 +99,20 @@ impl Screen {
         let mut answered = Answered::new();
 
         let mut layers = None;
-        for part in parts("overlay", 1) {
-            match part.as_str() {
-                "layer-shell" => layers = LayerShell::bind(&globals, &qh).ok(),
-                other => eprintln!("zohara-extensions: this version does not know {other:?} for overlays"),
+        for api in ["overlay", "text"] {
+            for part in parts(api, 1) {
+                match part.as_str() {
+                    "layer-shell" if layers.is_none() => layers = LayerShell::bind(&globals, &qh).ok(),
+                    "layer-shell" => {}
+                    other => eprintln!("zohara-extensions: this version does not know {other:?} for {api}"),
+                }
+                if part == "layer-shell" && layers.is_some() {
+                    answered.insert((api.into(), 1), Some(part));
+                    break;
+                }
             }
-            if layers.is_some() {
-                answered.insert(("overlay".into(), 1), Some(part));
-                break;
-            }
+            answered.entry((api.into(), 1)).or_default();
         }
-        answered.entry(("overlay".into(), 1)).or_default();
         let (typing, by) = Typing::find(&parts("keys", 1), &globals, &qh).unzip();
         answered.insert(("keys".into(), 1), by);
 
@@ -119,6 +129,7 @@ impl Screen {
             pointer: None,
             keyboard: None,
             font: draw::typeface(),
+            writer: None,
             overlays: BTreeMap::new(),
             fingers: BTreeMap::new(),
             size: None,
@@ -129,17 +140,31 @@ impl Screen {
 
     pub fn show(&mut self, extension: &str, controls: Vec<Control>) {
         if controls.is_empty() {
-            self.overlays.remove(extension);
             self.fingers.retain(|_, (whose, ..)| whose != extension);
-            return;
         }
+        self.change(extension, controls.is_empty(), |o| o.controls = controls);
+    }
+
+    /// Puts boxes with writing on the screen, with the extension's name on them.
+    pub fn write(&mut self, extension: &str, name: String, boxes: Vec<TextBox>) {
+        self.change(extension, boxes.is_empty(), |o| (o.boxes, o.name) = (boxes, name));
+    }
+
+    /// Changes what an extension shows. Its surface is there for as long as there is anything on it.
+    fn change(&mut self, extension: &str, to_nothing: bool, change: impl FnOnce(&mut Overlay)) {
         if !self.overlays.contains_key(extension) {
+            if to_nothing {
+                return;
+            }
             let Some(new) = self.new_overlay() else { return };
             self.overlays.insert(extension.into(), new);
         }
         if let Some(o) = self.overlays.get_mut(extension) {
-            o.controls = controls;
+            change(o);
             o.changed = true;
+            if o.controls.is_empty() && o.boxes.is_empty() {
+                self.overlays.remove(extension);
+            }
         }
         self.draw(extension);
     }
@@ -172,7 +197,17 @@ impl Screen {
         let pool = SlotPool::new(4096, &self.shm)
             .inspect_err(|e| eprintln!("zohara-extensions: no memory to draw in: {e}"))
             .ok()?;
-        Some(Overlay { layer, pool, size: None, scale: 1, controls: Vec::new(), waiting: false, changed: false })
+        Some(Overlay {
+            layer,
+            pool,
+            size: None,
+            scale: 1,
+            controls: Vec::new(),
+            boxes: Vec::new(),
+            name: String::new(),
+            waiting: false,
+            changed: false,
+        })
     }
 
     fn draw(&mut self, extension: &str) {
@@ -190,6 +225,10 @@ impl Screen {
         };
         canvas.fill(0);
         let size = (f64::from(w), f64::from(h));
+        if !o.boxes.is_empty() {
+            let mut canvas = Canvas { data: &mut *canvas, across: across as usize, down: down as usize };
+            self.writer.get_or_insert_default().boxes(&mut canvas, &o.boxes, &o.name, size, o.scale);
+        }
         if let Some(mut pixels) = tiny_skia::PixmapMut::from_bytes(canvas, across, down) {
             draw::controls(&mut pixels, &o.controls, size, o.scale, self.font.as_ref());
         }
