@@ -8,7 +8,8 @@ arch=(x86_64)
 url="https://github.com/Zohaib8090/zohara-extensions"
 license=("LicenseRef-MIT-No-AI")
 makedepends=(cargo libxkbcommon)
-options=(!debug)
+# not lto: the C part of the encryption library would come out in a form that the Rust linker cannot read
+options=(!debug !lto)
 
 build() {
   cd "$startdir/.."

@@ -14,7 +14,7 @@ calloop-wayland-source = "0.4"
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
 fontdb = "0.23"
 rustix = { version = "1", features = ["event", "fs", "process"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 smithay-client-toolkit = { version = "0.21", default-features = false }
@@ -26,7 +26,7 @@ xkbcommon = { version = "0.8", default-features = false }
 zohara-extension-protocol.workspace = true
 
 [dev-dependencies]
-rcgen = { version = "0.14", default-features = false, features = ["pem", "ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
 wayland-protocols-misc = { version = "0.3", features = ["client", "server"] }

@@ -612,7 +612,7 @@ mod tests {
             call(hub, READER, "network/1.send", json!({"link": link, "data": data}), now)
         };
         assert_eq!(send(&mut hub, "a", "aGk=").0, Err(Kind::NotNow), "it is not open");
-        open(&mut hub, "a", "example.org");
+        assert_eq!(open(&mut hub, "a", "example.org").0, Ok(()));
         assert_eq!(
             send(&mut hub, "a", "aGk="),
             (Ok(()), vec![Effect::Send(READER.into(), "a".into(), b"hi".to_vec())])

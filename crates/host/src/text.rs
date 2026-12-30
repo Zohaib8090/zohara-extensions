@@ -159,7 +159,7 @@ impl Writer {
             }
             // an emoji has its own colours and needs no edge
             SwashContent::Color if !edge => {
-                for (i, p) in image.data.chunks_exact(4).enumerate() {
+                for (i, p) in image.data.as_chunks::<4>().0.iter().enumerate() {
                     let (px, py) = place(i);
                     canvas.put(px, py, [p[0], p[1], p[2]], f32::from(p[3]) / 255.0);
                 }
