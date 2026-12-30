@@ -17,8 +17,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
-  # the branch of zohara-desktop that lets extensions press keys and use the mouse; `alpha` once it is there
-  DESKTOP: extensions-alpha
+  # the branch of zohara-desktop that its alpha packages are made of
+  DESKTOP: alpha
 
 jobs:
   zohara:
