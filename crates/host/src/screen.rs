@@ -400,8 +400,12 @@ impl OutputHandler for Screen {
     /// The first screen's size, until a surface says it exactly.
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, output: wl_output::WlOutput) {
         if self.size.is_none()
-            && let Some((w, h)) = self.outputs.info(&output).and_then(|i| i.logical_size)
+            && let Some(info) = self.outputs.info(&output)
         {
+            // a desktop that does not say it in its own units says at least how many pixels there are
+            let pixels = info.modes.iter().find(|m| m.current).map(|m| m.dimensions);
+            let scale = info.scale_factor.max(1);
+            let Some((w, h)) = info.logical_size.or(pixels.map(|(w, h)| (w / scale, h / scale))) else { return };
             self.sized((f64::from(w), f64::from(h)));
         }
     }

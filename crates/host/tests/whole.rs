@@ -289,7 +289,10 @@ fn a_desktop_without_a_way_to_press_keys() {
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
-    assert_eq!(w.status()["apis"], json!({"overlay/1": "layer-shell", "keys/1": null}));
+    assert_eq!(
+        w.status()["apis"],
+        json!({"overlay/1": "layer-shell", "text/1": "layer-shell", "network/1": "tls", "keys/1": null})
+    );
 }
 
 // where Stream chat has them on a screen of 1280 by 720
