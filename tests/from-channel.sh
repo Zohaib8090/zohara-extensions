@@ -37,15 +37,20 @@ xdotool windowmove "$window" 0 0 windowsize "$window" 1180 1250
 sleep 3
 picture store-1-offered
 
-echo "--- pressing Get on the first one, with the Store as administrator"
+echo "--- pressing Get and then Remove on the first one, with the Store as administrator"
 first=$(pacman -Ssq '^zohara-extension-' | grep -v keyboard | sort | head -1)
-# where its button is in a window of this size
-# shellcheck disable=SC2086
-xdotool mousemove ${GET:-360 250} click 1
-for _ in $(seq 40); do pacman -Q "$first" 2>/dev/null && break; sleep 1; done
+press() { xdotool mousemove 532 268 click 1; } # where its button is in a window of this size
+is_there() { pacman -Q "$first" > /dev/null 2>&1; }
+press
+for _ in $(seq 40); do is_there && break; sleep 1; done
 sleep 4
 picture store-2-installed
-pacman -Q "$first" || { cat /tmp/store.log; exit 1; }
+is_there || { cat /tmp/store.log; exit 1; }
+press
+for _ in $(seq 30); do is_there || break; sleep 1; done
+sleep 3
+picture store-3-removed
+if is_there; then echo "Remove did nothing"; exit 1; fi
 
 echo "--- all of them"
 # shellcheck disable=SC2046
