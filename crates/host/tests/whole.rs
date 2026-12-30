@@ -506,7 +506,7 @@ const A: u16 = 0x130;
 #[test]
 #[ignore = "needs /dev/uinput, and to be allowed to open the controller it makes"]
 fn a_controller_presses_keys() {
-    let mut w = World::playing("controller", None);
+    let w = World::playing("controller", None);
     // plugged in while it runs, together with something that could hear somebody type
     let (mut pad, mut keyboard) = (Made::xbox(), Made::keyboard());
     let (its_file, no_controller) = (pad.file(), keyboard.file());
@@ -631,7 +631,7 @@ fn a_playstation_controller() {
     pad.report(|r| r[8] = 0x88);
     wait("E", || w.keys().last() == Some(&(18, true)));
     pad.report(|r| r[8] = 0x48);
-    wait("C", || w.keys().last() == Some(&(46, true)));
+    wait("C", || w.keys().ends_with(&[(46, true), (18, false)]));
     // the cross to the left, and the left stick up
     pad.report(|r| r[8] = 0x06);
     wait("2", || w.keys().last() == Some(&(3, true)));

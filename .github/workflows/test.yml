@@ -25,7 +25,8 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: cargo test --locked --no-fail-fast
       # controllers that are not there, through Linux's own input system and, for one of them, its driver
       - name: With controllers
         if: ${{ !cancelled() }}
@@ -43,12 +44,13 @@ jobs:
     container:
       image: mirror.gcr.io/library/archlinux:latest
       # the sandbox makes namespaces of its own
-      options: --privileged
+      # and with the files of the computer's devices: those of a controller that a test makes appear there
+      options: --privileged -v /dev:/dev
     steps:
       - uses: actions/checkout@v4
       - name: Prepare Arch
         run: |
-          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu dbus sway grim kwin spectacle
+          pacman -Syu --noconfirm --needed base-devel rust libxkbcommon bubblewrap ttf-dejavu dbus sway grim kwin spectacle imagemagick
           useradd -m tester && chown -R tester .
       - name: Build and install the packages
         run: |
@@ -56,12 +58,25 @@ jobs:
           su tester -c 'makepkg --noconfirm'
           pacman -U --noconfirm ./*.pkg.tar.zst
           zohara-extensions check /usr/share/zohara/extensions/os.zohara.touch-controls
+          zohara-extensions check /usr/share/zohara/extensions/os.zohara.controller-to-keys
           su tester -c 'cd .. && cargo test --locked --no-run -p zohara-extensions --test live'
       - name: On Sway
         run: su tester -c 'bash tests/on-desktop.sh sway'
       - name: On KWin
         if: ${{ !cancelled() }}
         run: su tester -c 'bash tests/on-desktop.sh kwin'
+      - name: Let the tests use a controller
+        if: ${{ !cancelled() }}
+        run: bash tests/let-controllers.sh
+      - name: A controller on Sway
+        if: ${{ !cancelled() }}
+        run: su tester -c 'CONTROLLER=1 bash tests/on-desktop.sh sway'
+      - name: A controller on KWin
+        if: ${{ !cancelled() }}
+        run: su tester -c 'CONTROLLER=1 bash tests/on-desktop.sh kwin'
+      - name: What it looked like
+        if: ${{ !cancelled() }}
+        run: for p in controller button; do [ ! -f pictures/sway-$p.png ] || echo "PICTURE $p $(base64 -w0 pictures/sway-$p.png)"; done
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

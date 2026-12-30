@@ -2,8 +2,12 @@
 //! touch controls, and the window has to get the key.
 //!
 //! Not run by itself: `cargo test --test live -- --ignored --nocapture`, with `ZOHARA_EXTENSIONS` as the installed program and `ZOHARA_TRY` as the
-//! folder of the touch controls. `ZOHARA_RUN` starts it as Settings does instead, with the choices in the settings file: Zohara's own desktop gives
+//! folder of the touch controls. With `ZOHARA_CONTROLLER` it is the controller extension that is tried, with a controller that Linux takes from
+//! this test. `ZOHARA_RUN` starts it as Settings does instead, with the choices in the settings file: Zohara's own desktop gives
 //! keys only to one that it started itself. `ZOHARA_OUTSIDE` is the desktop to press on when the one that is tested is a window there. `ZOHARA_PICTURE` is a command that takes a picture of the screen.
+
+#[allow(dead_code)]
+mod controller;
 
 use std::os::fd::AsFd;
 use std::process::{Child, Command};
@@ -287,6 +291,81 @@ fn the_mouse(glass: &Glass<'_>, queue: &mut EventQueue<State>, state: &mut State
     assert_eq!(state.buttons.len(), 4, "scrolling is no click");
 }
 
+/// The controller extension: a key, the pointer and a click reach the window, and the pages open.
+fn the_controller(queue: &mut EventQueue<State>, state: &mut State) {
+    let settle = |queue: &mut EventQueue<State>, state: &mut State, time: u64| {
+        std::thread::sleep(Duration::from_millis(time));
+        queue.roundtrip(state).unwrap();
+        queue.roundtrip(state).unwrap();
+    };
+    let picture = |name: &str| {
+        if let Ok(picture) = std::env::var("ZOHARA_PICTURE") {
+            std::thread::sleep(Duration::from_millis(400));
+            assert!(Command::new("sh").arg("-c").arg(picture).env("NAME", name).status().unwrap().success());
+        }
+    };
+    let mut pad = controller::Made::xbox();
+    let (a, guide, right, trigger) = (0x130, 0x13c, 3, 5);
+    // whoever gives it to this person needs a moment, and a desktop without a keyboard has one only once the first key is there
+    let until = Instant::now() + Duration::from_secs(8);
+    while !state.has_keyboard {
+        assert!(Instant::now() < until, "the controller was never heard");
+        pad.key(a, true);
+        settle(queue, state, 100);
+        pad.key(a, false);
+        settle(queue, state, 100);
+    }
+    settle(queue, state, 300);
+    state.keys.clear();
+    pad.key(a, true);
+    wait(queue, state, "Space goes down", |s| s.keys == [(57, true)]);
+    pad.key(a, false);
+    wait(queue, state, "Space goes up", |s| s.keys == [(57, true), (57, false)]);
+
+    // to the upper left corner, and from there slowly down and to the right until it is over the window
+    pad.axis(right, -32768);
+    pad.axis(right + 1, -32768);
+    settle(queue, state, 2500);
+    pad.axis(right, 0);
+    pad.axis(right + 1, 0);
+    settle(queue, state, 100);
+    state.motions = 0;
+    let is_well_over = |s: &State| s.is_over && s.at > 40.0 && s.at < 360.0;
+    let (w, h) = (f64::from(state.size.0), f64::from(state.size.1));
+    let part = |v: f64| (v / w.max(h) * 18000.0) as i32 + 6000;
+    pad.axis(right, part(w));
+    pad.axis(right + 1, part(h * 0.8));
+    let until = Instant::now() + Duration::from_secs(12);
+    while !(is_well_over(state) && state.motions > 3) {
+        assert!(Instant::now() < until, "the pointer never came to the window");
+        settle(queue, state, 15);
+    }
+    pad.axis(right, 0);
+    pad.axis(right + 1, 0);
+    settle(queue, state, 200);
+    state.buttons.clear();
+    pad.axis(trigger, 255);
+    wait(queue, state, "a click", |s| s.buttons == [(0x110, true)]);
+    pad.axis(trigger, 0);
+    wait(queue, state, "and its end", |s| s.buttons == [(0x110, true), (0x110, false)]);
+
+    state.keys.clear();
+    pad.key(guide, true);
+    pad.key(guide, false);
+    settle(queue, state, 300);
+    // something held, to be seen on the picture
+    pad.key(a, true);
+    pad.axis(0, 22000);
+    pad.axis(1, -22000);
+    picture("controller");
+    pad.axis(0, 0);
+    pad.axis(1, 0);
+    pad.key(a, false);
+    picture("button");
+    settle(queue, state, 100);
+    assert_eq!(state.keys, [], "on the pages nothing is pressed");
+}
+
 struct Host(Child);
 
 impl Drop for Host {
@@ -380,6 +459,9 @@ fn a_real_desktop_passes_the_keys_on() {
             host.0.try_wait().unwrap().is_some_and(|s| s.success()),
             "the desktop started another one in its place"
         );
+    }
+    if std::env::var_os("ZOHARA_CONTROLLER").is_some() {
+        return the_controller(&mut queue, &mut state);
     }
     if let Ok(picture) = std::env::var("ZOHARA_PICTURE") {
         assert!(Command::new("sh").arg("-c").arg(picture).status().unwrap().success());

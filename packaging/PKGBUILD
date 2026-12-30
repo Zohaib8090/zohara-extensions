@@ -1,13 +1,13 @@
 # Maintainer: Zohaib Baig
 # Built by CI from a checkout: `cd packaging && makepkg`
 pkgbase=zohara-extensions
-pkgname=(zohara-extensions zohara-extension-touch-controls)
-pkgver=${_PKGVER:-0.3.0}
+pkgname=(zohara-extensions zohara-extension-touch-controls zohara-extension-controller-to-keys)
+pkgver=${_PKGVER:-0.4.0}
 pkgrel=1
 arch=(x86_64)
 url="https://github.com/Zohaib8090/zohara-extensions"
 license=("LicenseRef-MIT-No-AI" MIT)
-makedepends=(cargo libxkbcommon)
+makedepends=(cargo libxkbcommon dbus)
 options=(!debug)
 
 build() {
@@ -17,7 +17,7 @@ build() {
 
 package_zohara-extensions() {
   pkgdesc="Runs Zohara Extensions, each in its own sandbox and with the permissions given in Settings"
-  depends=(bubblewrap libxkbcommon gcc-libs ttf-font)
+  depends=(bubblewrap libxkbcommon dbus gcc-libs ttf-font)
   cd "$startdir/.."
   install -Dm755 target/release/zohara-extensions -t "$pkgdir/usr/bin/"
   install -Dm644 data/api.json "$pkgdir/usr/share/zohara/extensions-api.json"
@@ -35,5 +35,18 @@ package_zohara-extension-touch-controls() {
   install -Dm755 target/release/touch-controls -t "$to/"
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
+}
+
+package_zohara-extension-controller-to-keys() {
+  pkgdesc="Plays games that only know a keyboard and a mouse with a game controller"
+  # controllers came with this version
+  depends=("zohara-extensions>=0.4.0" gcc-libs)
+  license=(MIT)
+  cd "$startdir/.."
+  local to="$pkgdir/usr/share/zohara/extensions/os.zohara.controller-to-keys"
+  install -Dm755 target/release/controller-to-keys -t "$to/"
+  install -Dm644 extensions/controller-to-keys/extension.json -t "$to/"
+  install -Dm644 extensions/controller-to-keys/LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
 }

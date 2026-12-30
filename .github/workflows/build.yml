@@ -49,11 +49,12 @@ jobs:
           cd packaging
           su builder -c "_PKGVER=$version makepkg --noconfirm"
           ls -l ./*.pkg.tar.zst
-          [ "$(ls ./*.pkg.tar.zst | wc -l)" = 2 ]
+          [ "$(ls ./*.pkg.tar.zst | wc -l)" = 3 ]
       - name: They install, and the extension is a good one
         run: |
           pacman -U --noconfirm packaging/*.pkg.tar.zst
           zohara-extensions check /usr/share/zohara/extensions/os.zohara.touch-controls
+          zohara-extensions check /usr/share/zohara/extensions/os.zohara.controller-to-keys
       - uses: actions/upload-artifact@v4
         with:
           name: zohara-extensions-arch-x86_64

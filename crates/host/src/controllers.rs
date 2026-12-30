@@ -488,10 +488,10 @@ mod tests {
         assert!(!without(&|d| d.axes.clear()), "a remote control");
         // whatever else it may be, it can hear somebody type
         for key in [30, 57, 28] {
-            assert!(!without(&|d| drop(d.keys.insert(key))), "{key}");
+            assert!(!without(&|d| assert!(d.keys.insert(key))), "{key}");
         }
-        assert!(!without(&|d| drop(d.keys.insert(0x14a))), "a tablet or a touchpad");
-        assert!(without(&|d| drop(d.keys.insert(167))), "the button of a new Xbox controller for pictures");
+        assert!(!without(&|d| assert!(d.keys.insert(0x14a))), "a tablet or a touchpad");
+        assert!(without(&|d| assert!(d.keys.insert(167))), "the button of a new Xbox controller for pictures");
         let keyboard = About { keys: (1..=248).collect(), ..About::default() };
         let mouse = About { keys: (0x110..=0x117).collect(), ..About::default() };
         assert!(!keyboard.is_controller() && !mouse.is_controller());

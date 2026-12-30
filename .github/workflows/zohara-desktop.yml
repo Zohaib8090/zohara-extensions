@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 45
     container:
       image: mirror.gcr.io/library/archlinux:latest
-      options: --privileged
+      options: --privileged -v /dev:/dev
     steps:
       - uses: actions/checkout@v4
       - name: Prepare Arch
@@ -51,6 +51,11 @@ jobs:
       - name: The same with fingers, in a window of KWin
         if: ${{ !cancelled() }}
         run: su tester -c 'ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara-touch'
+      - name: A controller on Zohara's desktop
+        if: ${{ !cancelled() }}
+        run: |
+          bash tests/let-controllers.sh
+          su tester -c 'CONTROLLER=1 ZOHARA_SESSION=/home/tester/zohara-desktop/compositor/target/debug/zohara-session bash tests/on-desktop.sh zohara'
       - name: What it looked like
         if: ${{ !cancelled() }}
         run: |
