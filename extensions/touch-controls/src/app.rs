@@ -834,7 +834,7 @@ impl App {
     fn slides(&mut self, item: usize, t: &Touch) -> Vec<Do> {
         let mut two = false;
         for other in self.others(item) {
-            (other.two, two) = (true, true);
+            (other.two, other.again, two) = (true, false, true);
         }
         let again = !two && self.tapped.take().is_some_and(|(n, _)| n == item);
         let at = (t.x, t.y);
@@ -1734,6 +1734,10 @@ mod tests {
         assert_eq!(app.moved(&at("item-1", 1, 30.0, 200.0)), [], "the one that is left does nothing");
         assert_eq!(app.up(1), []);
         app.layout.items[1].pad.follows = false;
+        // right after a tap, too: that is no dragging
+        app.down(&at("item-1", 0, -30.0, 0.0));
+        app.up(0);
+        clicks(&mut app);
         app.down(&at("item-1", 0, -30.0, 0.0));
         app.down(&at("item-1", 1, 30.0, 0.0));
         assert_eq!(slide(&mut app)[0], Do::Scroll(0, 1));

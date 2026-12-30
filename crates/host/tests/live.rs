@@ -45,6 +45,8 @@ struct State {
     /// Whether the pointer is over the window, and what it did there.
     is_over: bool,
     motions: usize,
+    /// How far from its left edge.
+    at: f64,
     buttons: Vec<(u32, bool)>,
     wheel: f64,
     buffer: Option<(WlSurface, WlBuffer)>,
@@ -146,9 +148,12 @@ impl Dispatch<WlKeyboard, ()> for State {
 impl Dispatch<WlPointer, ()> for State {
     fn event(state: &mut Self, _: &WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
-            wl_pointer::Event::Enter { .. } => state.is_over = true,
+            wl_pointer::Event::Enter { surface_x, .. } => (state.is_over, state.at) = (true, surface_x),
             wl_pointer::Event::Leave { .. } => state.is_over = false,
-            wl_pointer::Event::Motion { .. } => state.motions += 1,
+            wl_pointer::Event::Motion { surface_x, .. } => {
+                state.motions += 1;
+                state.at = surface_x;
+            }
             wl_pointer::Event::Button { button, state: s, .. } => {
                 state.buttons.push((button, s == WEnum::Value(wl_pointer::ButtonState::Pressed)));
             }
@@ -243,19 +248,24 @@ impl Glass<'_> {
 /// The trackpad that `tests/on-desktop.sh` puts at the lower left: it moves the pointer, clicks and scrolls.
 fn the_mouse(glass: &Glass<'_>, queue: &mut EventQueue<State>, state: &mut State) {
     let pad = (0.2 * f64::from(state.size.0) - 30.0, 0.75 * f64::from(state.size.1) - 30.0);
-    // to the left edge, wherever it was, and from there to the right until it is over the window
+    // to the left edge, wherever it was, and from there to the right until it is well over the window
     (0..5).for_each(|_| glass.slide(1, (pad.0 + 60.0, pad.1), (-150.0, 0.0)));
-    queue.roundtrip(state).unwrap();
-    state.motions = 0;
-    for n in 0..30 {
-        glass.slide(1, pad, (30.0, 0.0));
+    let settle = |queue: &mut EventQueue<State>, state: &mut State| {
+        std::thread::sleep(Duration::from_millis(100));
         queue.roundtrip(state).unwrap();
-        if state.is_over && state.motions > 5 {
-            eprintln!("over the window after {n} slides");
+        queue.roundtrip(state).unwrap();
+    };
+    settle(queue, state);
+    state.motions = 0;
+    let is_well_over = |s: &State| s.is_over && s.at > 60.0 && s.at < 340.0;
+    for _ in 0..30 {
+        if is_well_over(state) && state.motions > 5 {
             break;
         }
+        glass.slide(1, pad, (30.0, 0.0));
+        settle(queue, state);
     }
-    assert!(state.is_over && state.motions > 5, "the pointer never came to the window");
+    assert!(is_well_over(state) && state.motions > 5, "the pointer never came to the window");
     std::thread::sleep(Duration::from_millis(500));
     state.buttons.clear();
 

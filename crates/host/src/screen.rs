@@ -274,6 +274,11 @@ impl Screen {
             self.finger(finger, at, Finger::Up);
         }
         self.fingers.remove(&finger);
+        if self.fingers.is_empty()
+            && let Some(pointing) = &mut self.pointing
+        {
+            pointing.rest(self.seats.seats().next().as_ref(), &self.qh);
+        }
     }
 
     fn cancel(&mut self, finger: u32) {

@@ -24,6 +24,8 @@ pub struct Pointing {
     /// The buttons that are down on the desktop.
     held: BTreeSet<u32>,
     last: Option<Instant>,
+    /// Moved since the last `rest`.
+    moved: bool,
 }
 
 enum Way {
@@ -59,7 +61,7 @@ impl Pointing {
                     return None;
                 }
             };
-            Some((Self { way, held: BTreeSet::new(), last: None }, part.clone()))
+            Some((Self { way, held: BTreeSet::new(), last: None, moved: false }, part.clone()))
         })
     }
 
@@ -91,7 +93,17 @@ impl Pointing {
         }
     }
 
+    /// The last finger has left the screen. KWin and Sway do not look what is under the pointer while the screen is touched, and a click would
+    /// then go to the window it was over before; a movement by nothing makes them look.
+    pub fn rest(&mut self, seat: Option<&WlSeat>, qh: &QueueHandle<Screen>) {
+        if std::mem::take(&mut self.moved) {
+            self.move_by(Move { x: 0.0, y: 0.0 }, seat, qh);
+            self.moved = false;
+        }
+    }
+
     pub fn move_by(&mut self, by: Move, seat: Option<&WlSeat>, qh: &QueueHandle<Screen>) {
+        self.moved = true;
         if let Way::Kde(fake) = &self.way {
             fake.pointer_motion(by.x, by.y);
         } else if let Some((mouse, now)) = self.mouse(seat, qh) {
