@@ -53,8 +53,10 @@ pub enum Page {
     Controller,
     /// What one button does, and which keys are shown.
     Button(String, Tab),
-    /// What a stick does, and for which of its ways the next key is.
-    Stick(Side, usize, Tab),
+    /// What a stick does.
+    Stick(Side),
+    /// Which key it presses one way.
+    StickKey(Side, usize, Tab),
     Sets,
     /// What a new set begins with.
     Ready,
@@ -220,7 +222,7 @@ impl App {
         }
         let mut what = self.settle();
         // the pictures of it are on these
-        if matches!(self.page, Page::Controller | Page::Stick(..)) {
+        if matches!(self.page, Page::Controller | Page::Stick(_)) {
             what.push(Do::Draw);
         }
         what
@@ -243,7 +245,7 @@ impl App {
         self.last = Some(number);
         if self.page != Page::Play {
             // on the page about a button, another one is chosen by pressing it
-            let chooses = matches!(self.page, Page::Controller | Page::Button(..) | Page::Stick(..));
+            let chooses = matches!(self.page, Page::Controller | Page::Button(..) | Page::Stick(_));
             if chooses && !down && !stale {
                 let tab = if let Page::Button(_, tab) = self.page { tab } else { Tab::Usual };
                 return self.go(Page::Button(button.into(), tab));
@@ -466,7 +468,8 @@ impl App {
         match (word, self.page.clone()) {
             ("open", Page::Play) => self.go(Page::Controller),
             ("back", Page::Name | Page::Ready) => self.go(Page::Sets),
-            ("back", Page::Button(..) | Page::Stick(..) | Page::Sets | Page::Options) => self.go(Page::Controller),
+            ("back", Page::Button(..) | Page::Stick(_) | Page::Sets | Page::Options) => self.go(Page::Controller),
+            ("back", Page::StickKey(side, ..)) => self.go(Page::Stick(side)),
 
             ("done", Page::Controller) => self.go(Page::Play),
             ("sets", Page::Controller) => self.go(Page::Sets),
@@ -476,7 +479,7 @@ impl App {
                 self.kept(Page::Controller)
             }
             ("part" | "tag", Page::Controller) => self.go(Page::Button(rest.into(), Tab::Usual)),
-            ("stick" | "does", Page::Controller) => self.go(Page::Stick(side, 0, Tab::Usual)),
+            ("stick" | "does", Page::Controller) => self.go(Page::Stick(side)),
 
             ("tab", Page::Button(button, _)) => self.go(Page::Button(button, tab(rest))),
             ("nothing", Page::Button(button, _)) => self.edit(|s| {
@@ -494,33 +497,31 @@ impl App {
                 None => Vec::new(),
             },
 
-            ("tab", Page::Stick(side, place, _)) => self.go(Page::Stick(side, place, tab(rest))),
-            ("place", Page::Stick(side, _, tab)) => match rest.parse() {
-                Ok(place @ 0..4) => self.go(Page::Stick(side, place, tab)),
-                _ => Vec::new(),
-            },
-            ("key", Page::Stick(side, place, _)) if names::is_known(rest) && keys_for(rest).is_none() => {
+            ("tab", Page::StickKey(side, place, _)) => self.go(Page::StickKey(side, place, tab(rest))),
+            ("place", Page::Stick(side)) => self.choose_place(side, rest, Tab::Usual),
+            ("place", Page::StickKey(side, _, tab)) => self.choose_place(side, rest, tab),
+            ("key", Page::StickKey(side, place, _)) if names::is_known(rest) && keys_for(rest).is_none() => {
                 self.edit(|s| s.stick_mut(side).keys[place] = rest.into())
             }
-            ("job", Page::Stick(side, ..)) => match Job::ALL.iter().find(|(_, name)| *name == rest) {
+            ("job", Page::Stick(side)) => match Job::ALL.iter().find(|(_, name)| *name == rest) {
                 Some((job, _)) => self.edit(|s| s.stick_mut(side).job = *job),
                 None => Vec::new(),
             },
-            ("wasd", Page::Stick(side, ..)) => self.edit(|s| s.stick_mut(side).keys = WASD.map(String::from)),
-            ("arrows", Page::Stick(side, ..)) => {
+            ("wasd", Page::Stick(side)) => self.edit(|s| s.stick_mut(side).keys = WASD.map(String::from)),
+            ("arrows", Page::Stick(side)) => {
                 self.edit(|s| s.stick_mut(side).keys = crate::sets::PLACES.map(String::from))
             }
-            ("ways", Page::Stick(side, ..)) => self.edit(|s| s.stick_mut(side).four ^= true),
-            ("fine", Page::Stick(side, ..)) => self.edit(|s| s.stick_mut(side).fine ^= true),
-            ("flip", Page::Stick(side, ..)) => self.edit(|s| s.stick_mut(side).flip ^= true),
-            ("slower" | "faster", Page::Stick(side, ..)) => {
+            ("ways", Page::Stick(side)) => self.edit(|s| s.stick_mut(side).four ^= true),
+            ("fine", Page::Stick(side)) => self.edit(|s| s.stick_mut(side).fine ^= true),
+            ("flip", Page::Stick(side)) => self.edit(|s| s.stick_mut(side).flip ^= true),
+            ("slower" | "faster", Page::Stick(side)) => {
                 let by = if word == "faster" { 1.0 } else { -1.0 };
                 self.edit(|s| {
                     let speed = &mut s.stick_mut(side).speed;
                     *speed = (*speed + by).clamp(*SPEED.start(), *SPEED.end());
                 })
             }
-            ("rest-less" | "rest-more", Page::Stick(side, ..)) => {
+            ("rest-less" | "rest-more", Page::Stick(side)) => {
                 let by = if word == "rest-more" { 0.02 } else { -0.02 };
                 self.edit(|s| {
                     let rest = &mut s.stick_mut(side).rest;
@@ -560,6 +561,13 @@ impl App {
                 self.sets.button = rest == "yes";
                 self.kept(Page::Options)
             }
+            _ => Vec::new(),
+        }
+    }
+
+    fn choose_place(&mut self, side: Side, place: &str, tab: Tab) -> Vec<Do> {
+        match place.parse() {
+            Ok(place @ 0..4) => self.go(Page::StickKey(side, place, tab)),
             _ => Vec::new(),
         }
     }

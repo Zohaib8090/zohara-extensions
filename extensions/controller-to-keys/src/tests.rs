@@ -193,6 +193,11 @@ fn changing_what_a_stick_does() {
     tap(&mut app, "place 1");
     tap(&mut app, "key Q");
     assert_eq!(app.sets.set().left.keys, ["Up", "Q", "Down", "Right"]);
+    tap(&mut app, "place 3");
+    tap(&mut app, "tab mouse");
+    tap(&mut app, "key Wheel down");
+    assert_eq!(app.sets.set().left.keys[3], "Wheel down");
+    tap(&mut app, "back");
     tap(&mut app, "ways");
     assert!(app.sets.set().left.four);
     tap(&mut app, "job Pointer");
@@ -203,7 +208,7 @@ fn changing_what_a_stick_does() {
     assert_eq!((left.job, left.speed, left.rest, left.flip), (Job::Pointer, 20.0, 0.1, true));
     // it can be tried there, and moves nothing
     tilt(&mut app, Side::Left, 0.0, 0.8);
-    assert_eq!(look(&app, "moves"), Look::Marked);
+    assert_eq!(look(&app, "counts"), Look::Marked);
     assert!(!app.ticks());
     tap(&mut app, "job Nothing");
     tap(&mut app, "back");
@@ -305,9 +310,9 @@ fn every_page_fits_on_the_screen() {
     let mut pages = vec![Page::Play, Page::Controller, Page::Sets, Page::Ready, Page::Name, Page::Options];
     for tab in [Tab::Usual, Tab::Rarer, Tab::Mouse] {
         pages.extend(["south", "left-trigger", "up"].map(|b| Page::Button(b.into(), tab)));
-        pages.push(Page::Stick(Side::Left, 3, tab));
+        pages.push(Page::StickKey(Side::Left, 3, tab));
     }
-    pages.push(Page::Stick(Side::Right, 0, Tab::Usual));
+    pages.extend([Side::Left, Side::Right].map(Page::Stick));
     let all: Vec<&str> = BUTTONS.to_vec();
     for size in [(1280.0, 720.0), (1366.0, 768.0), (1920.0, 1080.0), (3840.0, 2160.0), (800.0, 480.0), (800.0, 1280.0)]
     {

@@ -131,7 +131,8 @@ impl App {
             Page::Play => self.playing(&mut s),
             Page::Controller => self.controller(&mut s),
             Page::Button(button, tab) => self.button_page(&mut s, button, *tab),
-            Page::Stick(side, place, tab) => self.stick_page(&mut s, *side, *place, *tab),
+            Page::Stick(side) => self.stick_page(&mut s, *side),
+            Page::StickKey(side, place, tab) => self.stick_key_page(&mut s, *side, *place, *tab),
             Page::Sets => self.sets_page(&mut s),
             Page::Ready => self.ready_page(&mut s),
             Page::Name => self.name_page(&mut s),
@@ -317,7 +318,7 @@ impl App {
         }
     }
 
-    fn stick_page(&self, s: &mut Sheet, side: Side, place: usize, tab: Tab) {
+    fn stick_page(&self, s: &mut Sheet, side: Side) {
         let stick = self.sets.set().stick(side);
         let title = if side == Side::Left { "Left stick" } else { "Right stick" };
         let mut bar = vec![choice("back", "Back", 84.0, Look::Pressed), choice("title", title, 116.0, Look::Plain)];
@@ -327,47 +328,68 @@ impl App {
             return;
         }
         let rest = format!("Rest {:.0}%", stick.rest * 100.0);
-        let mut second =
-            vec![choice("rest-less", "Rest -", 76.0, Look::Plain), choice("now rest", rest, 96.0, Look::Pressed)];
-        second.push(choice("rest-more", "Rest +", 76.0, Look::Plain));
+        let mut second = vec![
+            choice("rest-less", "Rest -", 76.0, Look::Plain),
+            choice("now rest", rest, 96.0, Look::Pressed),
+            choice("rest-more", "Rest +", 76.0, Look::Plain),
+        ];
+        let at = self.pad().map_or((0.0, 0.0), |p| p.stick(side));
+        let presses = stick.pressed(at);
         if stick.job == Job::Keys {
             second.push(choice("ways", if stick.four { "4 ways" } else { "8 ways" }, 84.0, Look::Plain));
             second.push(choice("wasd", "W A S D", 92.0, Look::Plain));
             second.push(choice("arrows", "Arrow keys", 104.0, Look::Plain));
-            second.extend(Self::tabs(tab));
-            s.row(73.0, &second);
             let one = |(n, (name, key)): (usize, (&str, &String))| {
-                choice(format!("place {n}"), format!("{name}: {}", names::short(key)), 118.0, chosen(n == place))
+                choice(
+                    format!("place {n}"),
+                    format!("{name}: {}", names::short(key)),
+                    118.0,
+                    chosen(presses.contains(&n)),
+                )
             };
             s.row(119.0, &PLACES.into_iter().zip(&stick.keys).enumerate().map(one).collect::<Vec<_>>());
-            let is_chosen = |key: &str| stick.keys.get(place).is_some_and(|k| k == key);
-            match tab {
-                Tab::Usual => s.keys(&USUAL, is_chosen),
-                Tab::Rarer => s.keys(&RARER, is_chosen),
-                Tab::Mouse => s.acts(is_chosen, true),
-            }
-            return;
+        } else {
+            s.row(
+                119.0,
+                &[
+                    choice("slower", "Slower", 84.0, Look::Plain),
+                    choice("now speed", format!("Speed {:.0}", stick.speed), 100.0, Look::Pressed),
+                    choice("faster", "Faster", 84.0, Look::Plain),
+                    choice("fine", "Fine middle", 112.0, chosen(stick.fine)),
+                    choice("flip", "Up is down", 112.0, chosen(stick.flip)),
+                ],
+            );
         }
         s.row(73.0, &second);
-        s.row(
-            119.0,
-            &[
-                choice("slower", "Slower", 84.0, Look::Plain),
-                choice("now speed", format!("Speed {:.0}", stick.speed), 100.0, Look::Pressed),
-                choice("faster", "Faster", 84.0, Look::Plain),
-                choice("fine", "Fine middle", 112.0, chosen(stick.fine)),
-                choice("flip", "Up is down", 112.0, chosen(stick.flip)),
-            ],
-        );
-        // to try it: the edge of the rest is where the ring would be, so the word says when it counts
-        let at = self.pad().map_or((0.0, 0.0), |p| p.stick(side));
+        // to try it
         let size = (s.screen.1 * 0.45).min(300.0);
         let middle = (s.screen.0 / 2.0, s.screen.1 * 0.56);
         let c = s.put("try", middle, (size, size));
         (c.shape, c.at) = (Shape::Stick, at);
-        let moves = stick.drive(at) != (0.0, 0.0);
-        let c = s.put("moves", (middle.0, middle.1 + size / 2.0 + 26.0), (130.0, 32.0));
-        (c.label, c.look) = (if moves { "It moves" } else { "It rests" }.into(), chosen(moves));
+        if stick.job == Job::Keys {
+            c.parts = stick.keys.iter().map(|key| names::part(std::slice::from_ref(key))).collect();
+        }
+        let counts = stick.drive(at) != (0.0, 0.0) || !presses.is_empty();
+        let c = s.put("counts", (middle.0, middle.1 + size / 2.0 + 26.0), (130.0, 32.0));
+        (c.label, c.look) = (if counts { "It counts" } else { "It rests" }.into(), chosen(counts));
+    }
+
+    /// Which key a stick presses one way.
+    fn stick_key_page(&self, s: &mut Sheet, side: Side, place: usize, tab: Tab) {
+        let stick = self.sets.set().stick(side);
+        let mut bar = vec![choice("back", "Back", 84.0, Look::Pressed)];
+        bar.extend(Self::tabs(tab));
+        s.row(27.0, &bar);
+        let one = |(n, (name, key)): (usize, (&str, &String))| {
+            choice(format!("place {n}"), format!("{name}: {}", names::short(key)), 118.0, chosen(n == place))
+        };
+        s.row(73.0, &PLACES.into_iter().zip(&stick.keys).enumerate().map(one).collect::<Vec<_>>());
+        let is_chosen = |key: &str| stick.keys.get(place).is_some_and(|k| k == key);
+        match tab {
+            Tab::Usual => s.keys(&USUAL, is_chosen),
+            Tab::Rarer => s.keys(&RARER, is_chosen),
+            Tab::Mouse => s.acts(is_chosen, true),
+        }
     }
 
     fn sets_page(&self, s: &mut Sheet) {
