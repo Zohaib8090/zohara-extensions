@@ -580,7 +580,7 @@ fn keys_have_sounds_and_nobody_hears_of_them() {
     let hear = |keys: &[&[u8]], least: u16, most: u16, what: &str| {
         let Some((ear, _)) = &ear else { return };
         ear.loudest();
-        keys.iter().for_each(|k| drop(line.send(k).unwrap()));
+        keys.iter().for_each(|k| assert_eq!(line.send(k).unwrap(), k.len()));
         let loudest = ear.loudest();
         assert!((least..=most).contains(&loudest), "{what}: {loudest}");
         println!("{what}: {loudest} of 32767");
