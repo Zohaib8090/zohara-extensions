@@ -46,7 +46,7 @@ jobs:
           cd packaging
           su tester -c 'makepkg --noconfirm'
           pacman -U --noconfirm ./*.pkg.tar.zst
-          zohara-extensions check /usr/share/zohara/extensions/os.zohara.touch-controls
+          for e in /usr/share/zohara/extensions/*; do zohara-extensions check "$e"; done
           su tester -c 'cd .. && cargo test --locked --no-run -p zohara-extensions --test live'
       - name: On Sway
         run: su tester -c 'bash tests/on-desktop.sh sway'

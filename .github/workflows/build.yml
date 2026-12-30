@@ -49,11 +49,12 @@ jobs:
           cd packaging
           su builder -c "_PKGVER=$version makepkg --noconfirm"
           ls -l ./*.pkg.tar.zst
-          [ "$(ls ./*.pkg.tar.zst | wc -l)" = 2 ]
-      - name: They install, and the extension is a good one
+          # the program, the touch controls and one for each theme
+          [ "$(ls ./*.pkg.tar.zst | wc -l)" = $((2 + $(ls ../keyboard-themes | wc -l))) ]
+      - name: They install, and the extensions are good ones
         run: |
           pacman -U --noconfirm packaging/*.pkg.tar.zst
-          zohara-extensions check /usr/share/zohara/extensions/os.zohara.touch-controls
+          for e in /usr/share/zohara/extensions/*; do zohara-extensions check "$e"; done
       - uses: actions/upload-artifact@v4
         with:
           name: zohara-extensions-arch-x86_64

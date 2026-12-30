@@ -1,6 +1,8 @@
 # How the packages get to people
 
 `packaging/PKGBUILD` makes one package for the program (`zohara-extensions`) and one for each extension (`zohara-extension-…`).
+A keyboard theme is an extension too: add its folder to `keyboard-themes/` and its name to `_themes` there. When these packages are published for the first time,
+`zohara-packages` has to keep their names out of `apps.json`, as it does for the touch controls.
 
 1. A push to `main` runs **Build Zohara Extensions**. It builds against the day of Arch that the channels stand on, runs the tests, installs the
    packages once and keeps them.

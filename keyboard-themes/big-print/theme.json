@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "keys": {
+    "corners": 6,
+    "gap": 4,
+    "edge": "line",
+    "edge-width": 2,
+    "press": "colour"
+  },
+  "letters": {
+    "font": "sans",
+    "weight": 800,
+    "size": 26,
+    "place": "middle"
+  },
+  "dark": {
+    "board": "#000000",
+    "key": "#000000",
+    "letter": "#ffffff",
+    "special": "#000000",
+    "special-letter": "#ffe45c",
+    "pressed": "#ffffff",
+    "pressed-letter": "#000000",
+    "held": "#ffe45c",
+    "held-letter": "#000000",
+    "edge": "#ffffff"
+  },
+  "light": {
+    "board": "#ffffff",
+    "key": "#ffffff",
+    "letter": "#000000",
+    "special": "#ffffff",
+    "special-letter": "#00309c",
+    "pressed": "#000000",
+    "pressed-letter": "#ffffff",
+    "held": "#00309c",
+    "held-letter": "#ffffff",
+    "edge": "#000000"
+  }
+}

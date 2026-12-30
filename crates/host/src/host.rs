@@ -254,6 +254,10 @@ impl Host {
                         log(&format!("{id}: {why}"));
                     }
                 }
+                // a keyboard theme: the keyboard reads it, there is nothing to run
+                Ok(found) if found.manifest.run.is_none() => {
+                    self.stopped.remove(&id);
+                }
                 Ok(found) => {
                     let choice = self.choice(&found.manifest);
                     if self.processes.contains_key(&id) {
@@ -296,11 +300,12 @@ impl Host {
 
     fn start_process(&mut self, found: &Installed) -> Result<Process, String> {
         let (m, id) = (&found.manifest, found.manifest.id.clone());
+        let program = m.run.as_deref().ok_or("it has no program")?;
         let data = choices::folder("XDG_DATA_HOME", ".local/share").ok_or("there is no home folder")?;
         let state = choices::folder("XDG_STATE_HOME", ".local/state").ok_or("there is no home folder")?;
         let keeps = data.join("zohara/extensions").join(&id);
         let printed = state.join("zohara/extensions").join(format!("{id}.log"));
-        let runner = Runner::start(&found.folder, &keeps, &m.run, &printed)?;
+        let runner = Runner::start(&found.folder, &keeps, program, &printed)?;
         let line = runner.line().map_err(|e| e.to_string())?;
         let source = self
             .handle

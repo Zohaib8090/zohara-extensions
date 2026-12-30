@@ -46,6 +46,11 @@ connection, it looks the same everywhere, and it cannot paint a false password w
 else can join. Any language can do it. A bus name could be claimed by another program, and programs without a sandbox can
 pretend to be each other there.
 
+**A keyboard theme is data, not a program.** The on-screen keyboard belongs to the shell of Zohara's own desktop, and what is typed on it includes passwords. So a
+[theme](KEYBOARD-THEMES.md) is a file of colours and numbers that the keyboard reads itself: nothing runs for it, it asks for no permission, and it cannot see a
+key. The host only says in Settings when such a file is damaged. The shell checks the file again, whoever checked it before, and keeps its normal look when
+anything is wrong with it.
+
 **JSON for the files.** Settings, the Store and the host all read these files, and all three already read JSON.
 
 **Off by default, and nothing left running.** The switch writes `"enabled": true` and a start-at-sign-in entry in the person's own
@@ -78,7 +83,7 @@ Keys that a program does not know are kept when it writes the file.
 
 ## In Settings
 
-- **Apps > Extensions**: the main switch, then each installed extension with its own switch.
+- **Apps > Extensions**: the main switch, then each installed extension with its own switch. Keyboard themes are a list of their own, because one is in use at a time.
 - **Privacy & security > Extension permissions**: every permission there is, and under each the extensions that ask for it, with a switch.
   It is listed by permission because the question there is "who can press keys?".
 

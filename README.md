@@ -9,7 +9,8 @@ set of fixed calls, and each kind of call needs your permission.
 **What it is not.**
 
 - Not add-ons for the desktop's own look, as GNOME has them. The taskbar, the menu and the windows belong to the
-  compositor, and changing those happens there.
+  compositor, and changing those happens there. The one exception is the on-screen keyboard, which can have
+  [themes](docs/KEYBOARD-THEMES.md), because a theme is only colours and shapes.
 - Not ordinary apps. An app has a window and does its own work; an extension works on top of whatever you are using.
 
 **It is off until you turn it on**, in Settings > Apps > Extensions. Off means off: no part of this project runs, not only the
@@ -21,6 +22,7 @@ extensions, so there is nothing that could answer a call.
 | `crates/host` | `zohara-extensions`, the one program that starts extensions, checks permissions and does what they ask |
 | `crates/sdk` | `zohara-extension`, for writing an extension in Rust |
 | `extensions/touch-controls` | The first extension: controls on a touch screen that press keys |
+| `keyboard-themes` | Looks for the on-screen keyboard of Zohara's own desktop. Each is an extension, without a program |
 | `data/api.json` | Which part of the system answers each API |
 
 ## Read next
@@ -29,6 +31,7 @@ extensions, so there is nothing that could answer a call.
 - [The API](docs/API.md): every call, versions, and the mapping file
 - [Permissions and what could go wrong](docs/PERMISSIONS.md)
 - [Write an extension](docs/WRITE-ONE.md), and [ask for an API that is missing](docs/WRITE-ONE.md#ask-for-an-api)
+- [Make a keyboard theme](docs/KEYBOARD-THEMES.md)
 - [What is not decided, and what comes next](docs/NEXT.md)
 - [How the packages get to people](docs/PUBLISH.md)
 

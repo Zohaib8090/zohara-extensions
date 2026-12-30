@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "keys": {
+    "corners": [20, 6, 20, 6],
+    "gap": 8,
+    "edge": "line",
+    "edge-width": 3,
+    "press": "grow"
+  },
+  "letters": {
+    "font": "sans",
+    "weight": 800,
+    "size": 19,
+    "place": "middle"
+  },
+  "board": {
+    "pattern": "dots",
+    "step": 18
+  },
+  "dark": {
+    "board": "#3b0f1c",
+    "pattern": "#6b1f30",
+    "key": ["#a3122a", "#0b5d3b", "#123f8c"],
+    "letter": "#fff6d8",
+    "special": "#123f8c",
+    "special-letter": "#fff6d8",
+    "enter": "#0b5d3b",
+    "enter-letter": "#fff6d8",
+    "pressed": "#ffd23f",
+    "pressed-letter": "#3b0f1c",
+    "held": "#ff8a1f",
+    "held-letter": "#2a0b10",
+    "edge": "#f2b632"
+  },
+  "light": {
+    "board": "#f7c62f",
+    "pattern": "#e9a911",
+    "key": ["#c8102e", "#00704a", "#1450a8"],
+    "letter": "#ffffff",
+    "special": "#1450a8",
+    "special-letter": "#ffffff",
+    "enter": "#00704a",
+    "enter-letter": "#ffffff",
+    "pressed": "#fff4c2",
+    "pressed-letter": "#5a0f1e",
+    "held": "#5a0f1e",
+    "held-letter": "#ffe27a",
+    "edge": "#fff4c2"
+  }
+}

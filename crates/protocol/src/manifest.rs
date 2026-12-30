@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::keyboard_theme::KeyboardTheme;
+
 pub const FILE: &str = "extension.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,7 +19,11 @@ pub struct Manifest {
     pub publisher: String,
     pub version: String,
     /// The program, in the same folder.
-    pub run: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// Or, instead of a program, a theme for the on-screen keyboard: its file, in the same folder. Nothing runs for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyboard_theme: Option<String>,
     /// The APIs it cannot do without, with their versions.
     #[serde(default)]
     pub needs: BTreeMap<String, u32>,
@@ -61,9 +67,17 @@ impl Manifest {
         text("summary", &m.summary, 120)?;
         text("publisher", &m.publisher, 60)?;
         text("version", &m.version, 30)?;
-        text("run", &m.run, 100)?;
-        if m.run.contains('/') || m.run.starts_with('.') || m.run.starts_with('-') {
-            return Err("run has to be the name of a file in the same folder".into());
+        let (name, file) = match (&m.run, &m.keyboard_theme) {
+            (Some(program), None) => ("run", program),
+            (None, Some(theme)) => ("keyboard-theme", theme),
+            _ => return Err("it needs either run or keyboard-theme".into()),
+        };
+        text(name, file, 100)?;
+        if file.contains('/') || file.starts_with('.') || file.starts_with('-') {
+            return Err(format!("{name} has to be the name of a file in the same folder"));
+        }
+        if m.keyboard_theme.is_some() && m.all().next().is_some() {
+            return Err("a keyboard theme uses no API: it has neither needs nor can-use".into());
         }
         if let Some(both) = m.needs.keys().find(|api| m.can_use.contains_key(*api)) {
             return Err(format!("{both} is in both needs and can-use"));
@@ -79,8 +93,14 @@ impl Manifest {
         if !any_name && folder.file_name().and_then(|n| n.to_str()) != Some(&m.id) {
             return Err(format!("{FILE}: its folder is not called {}", m.id));
         }
-        if !folder.join(&m.run).is_file() {
-            return Err(format!("the program {} is not in the folder", m.run));
+        if let Some(program) = &m.run
+            && !folder.join(program).is_file()
+        {
+            return Err(format!("the program {program} is not in the folder"));
+        }
+        if let Some(theme) = &m.keyboard_theme {
+            let json = std::fs::read_to_string(folder.join(theme)).map_err(|e| format!("{theme}: {e}"))?;
+            KeyboardTheme::parse(&json).map_err(|e| format!("{theme}: {e}"))?;
         }
         Ok(m)
     }
@@ -107,6 +127,20 @@ mod tests {
     fn a_good_one() {
         let m = Manifest::parse(GOOD).unwrap();
         assert_eq!((m.uses("overlay"), m.uses("keys"), m.uses("microphone")), (Some(1), Some(1), None));
+    }
+
+    #[test]
+    fn a_keyboard_theme_has_no_program_and_no_api() {
+        let theme = r#"{"format":1,"id":"org.example.ink","name":"Ink","summary":"Black on white","publisher":"Me","version":"1.0",
+            "keyboard-theme":"theme.json"}"#;
+        let m = Manifest::parse(theme).unwrap();
+        assert_eq!((m.run, m.keyboard_theme.as_deref()), (None, Some("theme.json")));
+        for more in [r#""run":"ink","format""#, r#""needs":{"keys":1},"format""#, r#""can-use":{"overlay":1},"format""#]
+        {
+            assert!(Manifest::parse(&theme.replace("\"format\"", more)).is_err(), "{more}");
+        }
+        assert!(Manifest::parse(&theme.replace("theme.json", "../theme.json")).is_err());
+        assert!(Manifest::parse(&GOOD.replace("\"run\":\"hello\",", "")).is_err(), "neither of the two");
     }
 
     #[test]

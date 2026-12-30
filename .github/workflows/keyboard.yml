@@ -1,0 +1,85 @@
+name: Keyboard themes
+
+# Shows every keyboard theme on Zohara's own desktop (the repository zohara-desktop) without a screen, types on it, and takes pictures. It publishes nothing.
+
+on:
+  push:
+    branches: [keyboard-themes]
+  workflow_dispatch:
+    inputs:
+      desktop:
+        description: The branch of zohara-desktop to try them on
+        default: keyboard-themes
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  keyboard:
+    name: On Zohara's own keyboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+      # Sway's program asks for a right that an ordinary container does not give
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Zohaib8090/zohara-desktop
+          ref: ${{ inputs.desktop || 'keyboard-themes' }}
+          path: desktop
+      - name: Install what the desktop is built with, and a screen
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git rust pkgconf gtk4 gtk4-layer-shell libinput libxkbcommon libglvnd mesa pam seatd systemd-libs \
+            wayland libpulse glib2 dbus python sway grim foot imagemagick ttf-dejavu adwaita-icon-theme
+          useradd -m tester
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+            desktop/compositor/target
+          key: desktop-${{ hashFiles('desktop/Cargo.lock', 'desktop/compositor/Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: desktop-${{ hashFiles('desktop/Cargo.lock', 'desktop/compositor/Cargo.lock') }}-
+      - name: The file with the rules is the same in both repositories
+        run: diff <(rustfmt --edition 2024 --emit stdout < crates/protocol/src/keyboard_theme.rs) <(rustfmt --edition 2024 --emit stdout < desktop/crates/shell-model/src/keyboard_theme.rs)
+        shell: bash
+      - name: The keyboard's own tests
+        run: cd desktop && cargo test --locked -p shell-model -p shell-services
+      - name: Build the desktop
+        run: |
+          cd desktop
+          cargo build --locked -p zohara-shell
+          cd compositor
+          cargo build --locked --features drm,nested --bin zohara-session
+          install -m755 ../target/debug/zohara-shell target/debug/zohara-session /usr/bin/
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/target
+            desktop/compositor/target
+          key: desktop-${{ hashFiles('desktop/Cargo.lock', 'desktop/compositor/Cargo.lock') }}-${{ github.run_id }}
+      - name: Try the themes
+        run: |
+          for theme in keyboard-themes/*; do
+            install -Dm644 "$theme"/*.json -t "/usr/share/zohara/extensions/os.zohara.keyboard-${theme##*/}/"
+          done
+          chown -R tester . /usr/share/zohara/extensions
+          su tester -c 'bash tests/keyboard-themes.sh desktop pictures'
+      - name: The pictures, for whoever cannot fetch them
+        if: ${{ !cancelled() }}
+        run: |
+          cd pictures
+          for p in *.png; do echo "PICTURE $p $(magick "$p" -crop 1280x380+0+400 +repage -quality 82 jpg:- | base64 -w0)"; done
+          tail -n 40 *.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: keyboard-pictures
+          path: pictures

@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use desktop::Desktop;
 use serde_json::{Value, json};
+use zohara_extension_protocol::keyboard_theme::KeyboardTheme;
+use zohara_extension_protocol::manifest::Manifest;
 
 const TOUCH: &str = "os.zohara.touch-controls";
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -450,6 +452,54 @@ fn an_older_desktop_does_not_answer() {
     w.allow(TOUCH, &["overlay", "keys"]);
     w.start();
     wait("the controls", || w.desktop.seen().shown == 1);
+}
+
+/// The keyboard reads a theme by itself. The host has nothing to run for it, and says when its file is damaged.
+#[test]
+fn a_keyboard_theme_runs_nothing() {
+    let mut w = World::new("theme", true).with_touch_controls();
+    let ids = ["os.zohara.keyboard-quiet", "org.example.damaged"];
+    let from = Path::new(REPOSITORY).join("keyboard-themes/quiet");
+    for id in ids {
+        let to = w.folder.join("extensions").join(id);
+        std::fs::create_dir_all(&to).unwrap();
+        let manifest = std::fs::read_to_string(from.join("extension.json")).unwrap();
+        std::fs::write(to.join("extension.json"), manifest.replace(ids[0], id)).unwrap();
+        std::fs::copy(from.join("theme.json"), to.join("theme.json")).unwrap();
+    }
+    std::fs::write(w.folder.join("extensions/org.example.damaged/theme.json"), "{").unwrap();
+    let on = json!({"on": true});
+    w.choose(json!({"format": 1, "enabled": true,
+        "extensions": {TOUCH: {"on": true, "allow": ["overlay"]}, ids[0]: on, ids[1]: on}}));
+    w.start();
+    wait("the controls", || w.desktop.seen().shown == 1);
+    a_moment();
+    let status = w.status();
+    assert_eq!(status["extensions"][ids[0]], Value::Null);
+    assert!(status["extensions"][ids[1]]["why"].as_str().unwrap().starts_with("theme.json: "), "{status}");
+    assert_eq!(status["extensions"][TOUCH]["running"], true);
+    assert!(w.processes().iter().all(|p| !p.contains("keyboard-quiet") && !p.contains("damaged")));
+}
+
+/// Every theme that comes with the system passes the check that the keyboard itself makes.
+#[test]
+fn the_keyboard_themes_are_good() {
+    let folders = std::fs::read_dir(Path::new(REPOSITORY).join("keyboard-themes")).unwrap().flatten();
+    let mut names = Vec::new();
+    for folder in folders.map(|e| e.path()) {
+        let m = Manifest::read(&folder, true).unwrap_or_else(|e| panic!("{}: {e}", folder.display()));
+        let name = folder.file_name().unwrap().to_str().unwrap().to_owned();
+        assert_eq!(m.id, format!("os.zohara.keyboard-{name}"));
+        names.push(name);
+    }
+    // and the example that people start from
+    let page = std::fs::read_to_string(Path::new(REPOSITORY).join("docs/KEYBOARD-THEMES.md")).unwrap();
+    let examples: Vec<&str> = page.split("```json\n").skip(1).map(|p| p.split("```").next().unwrap()).collect();
+    assert_eq!(Manifest::parse(examples[0]).unwrap().keyboard_theme.as_deref(), Some("theme.json"));
+    KeyboardTheme::parse(examples[1]).unwrap();
+    names.sort();
+    let recipe = std::fs::read_to_string(Path::new(REPOSITORY).join("packaging/PKGBUILD")).unwrap();
+    assert!(recipe.contains(&format!("_themes=({})", names.join(" "))), "packaging/PKGBUILD lists {names:?}");
 }
 
 #[test]
