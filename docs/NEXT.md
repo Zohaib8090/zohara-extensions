@@ -13,6 +13,17 @@ The tests put a finger on the touch controls, and a window gets the key: on a st
 2. **The packages in Zohara's software source**, so that the switch in Settings can install the first one and the Store has something to show.
 3. **A real touch screen**, and real games.
 
+## Stream chat
+
+It works against a stand-in for Twitch and YouTube, and on Sway and KWin over a window that fills the screen. Not tried yet: the real Twitch and YouTube, a real stream, a
+real game, and Zohara's own desktop.
+
+1. **A name for it at Twitch.** Twitch gives every program a client ID, for free, and allows nothing without one. Its owner registers it (what to fill in is in
+   [the README](../extensions/stream-chat/README.md#for-whoever-builds-it)) and puts it into `extensions/stream-chat/services.json`. It is no secret.
+2. **YouTube asks everybody for a key of their own**, since a key in a public program is against YouTube's rules and a shared one would be used up within hours. A file is no
+   good place to type it: extensions need options that Settings shows.
+3. **Before it is in the Store**, both platforms want a page that says what the program does with people's data, and YouTube a link to its terms.
+
 ## Not decided
 
 - **The license for people who write extensions.** The No-AI License forbids giving this code to AI tools. Many people write programs with such a tool, and

@@ -37,6 +37,7 @@ up for it, or it becomes version 2. The tests in `crates/host/tests` say what ve
 | `layer-shell` | `zwlr_layer_shell_v1` | Zohara's own desktop, Plasma, Sway and others |
 | `virtual-keyboard` | `zwp_virtual_keyboard_v1` | Sway and others. Zohara's own desktop keeps it for its shell ([NEXT](NEXT.md)) |
 | `kde-fake-input` | `org_kde_kwin_fake_input` | Plasma |
+| `tls` | Connections that the host makes itself | Every desktop |
 
 ## Lines
 
@@ -109,3 +110,55 @@ good for four different keys, pressed as often as you like: a stick needs four, 
 Refused always: the Super key, and what Ctrl+Alt does with the function keys, Delete and Backspace.
 
 Keys still held are released when the extension ends, crashes, is switched off, or loses the permission.
+
+## `text/1`: boxes with writing
+
+Permission: `text`. For sentences rather than labels: messages, notes, numbers that change. A box only shows. Clicks and touches go through it to the program
+below, whatever is in it, and it never gets the keyboard. To let the person do something with it, put a control of `overlay/1` beside it.
+
+**`show`** `{"boxes": [Box, …]}` puts these on the screen in place of the ones before. An empty list takes them away.
+
+| Field | | |
+| --- | --- | --- |
+| `x`, `y` | 0 to 1 | Where the middle is, as a part of the screen, when the box is full. A box is moved to be wholly on it |
+| `w`, `h` | 120 to 800, 40 to 1000 | Its width, and the most it may be high. It is only as high as its lines need |
+| `hold` | `top`, `bottom` | The edge that stays where it is while there is little in the box. Left out: `top` |
+| `size` | 11 to 32 | Of the letters. Left out: 15 |
+| `opacity` | 0.2 to 1 | Of what is behind the letters; the letters are always solid. Left out: 0.5 |
+| `lines` | up to 40 | `{"lead", "colour", "text"}`, the oldest first |
+
+`lead` (up to 40 characters) is written strongly at the start of a line, in `colour`: `plain`, `amber`, `green`, `blue`, `coral`, `violet` or `teal`. `text` has
+up to 300 characters, and is broken into as many rows as it needs. When there is no room for all lines, the first ones are left out. Every language works, from
+the left and from the right, and emoji too, as far as the system has the letters. Line ends and other control characters are refused, and so are those that turn the
+direction of the writing around them.
+
+At most 4 boxes, and together at most 25% of the screen. The host writes the extension's name on each.
+
+**Event** `size` `{"w", "h"}`, as in `overlay/1`. An extension that has both hears `overlay/1.size` alone.
+
+## `network/1`: speak with servers
+
+Permission: `network`. The servers have to be in `extension.json`, by name, with the port unless it is 443:
+
+```json
+"needs": { "network": 1 },
+"hosts": ["api.example.org", "irc.example.org:6697"]
+```
+
+The host makes the connection and encrypts it (TLS 1.2 or newer), and checks that the server's certificate is made out to that name. What is said inside is up to
+the extension: the host does not know HTTP or anything else.
+
+- **`open`** `{"link": "a", "host": "api.example.org"}` begins to connect. `link` is the extension's own name for the connection, 1 to 32 characters.
+- **`send`** `{"link": "a", "data": "aGVsbG8="}` sends up to 32 KB, in base64. It may come right after `open`, and waits until the connection is there.
+- **`close`** `{"link": "a"}`
+
+**Events**
+
+- `opened` `{"link"}`
+- `data` `{"link", "data"}`: something arrived, in base64. Where one piece ends says nothing: a sentence can come in two.
+- `closed` `{"link", "why"}`: it ended, or could not be made. `why` is `null` when the server simply ended it. After `close` there is no event.
+
+At most 4 connections at a time, and about 400 KB a second for each. When the permission is taken back, all of them end at once.
+
+Refused: servers that are not in `hosts`, bare addresses, and names that lead to this computer or to something else in the house. An extension cannot have
+both `network` and `keys` ([why](PERMISSIONS.md#network-use-the-internet)).

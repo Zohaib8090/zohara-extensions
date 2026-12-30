@@ -21,6 +21,7 @@ extensions, so there is nothing that could answer a call.
 | `crates/host` | `zohara-extensions`, the one program that starts extensions, checks permissions and does what they ask |
 | `crates/sdk` | `zohara-extension`, for writing an extension in Rust |
 | `extensions/touch-controls` | The first extension: controls on a touch screen that press keys |
+| `extensions/stream-chat` | The live chat of your own stream over the game |
 | `data/api.json` | Which part of the system answers each API |
 
 ## Read next

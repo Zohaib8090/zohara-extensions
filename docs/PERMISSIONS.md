@@ -42,6 +42,34 @@ This is the strongest one here. **Whoever can press keys can type a command into
 
 What stays possible: a dishonest extension can press other keys than its label says, a few with each touch.
 
+### `text`: show writing on the screen
+
+| Could try to | What stops it |
+| --- | --- |
+| Look like a window that asks for a password | It takes no click, touch or key, and the host writes the extension's name on each box |
+| Cover the screen | A quarter of it at most, and what is below still gets every click |
+| Pass off a stranger's words as something else | Characters that end a line or turn the direction of the writing are refused |
+
+What stays possible: a box that says something untrue. Extensions that show what strangers write have to expect this too.
+
+### `network`: use the internet
+
+The sandbox still has no network. The extension asks the host, and the host connects.
+
+| Could try to | What stops it |
+| --- | --- |
+| Speak with anybody | Only with the servers in its `extension.json`, by name, checked for every connection |
+| Reach the router or another device in the house | Only encrypted connections to a name with a certificate, and never to an address that is not on the internet |
+| Be told lies by somebody on the way | The certificate has to be good and made out to that name |
+| Fill the computer with data | Four connections, about 400 KB a second each |
+
+What stays possible: **it can send everything it knows to its servers.** By itself it knows little: its own folder, the size of the screen, and what is done with its
+own controls. It gets more dangerous with each other permission, so:
+
+**`network` and `keys` do not go together.** Whoever runs the server could then press keys on this computer from far away, even if only while a finger is on a
+control. Such an extension is refused: `zohara-extensions check` says so, and the host does not start it. If one ever has a good reason, Settings first has to be able to say in
+one sentence what the two do together.
+
 ## For later: seeing all input
 
 Zohara Extensions is meant to allow taking input too, and that needs its own API with its own permission. Seeing every key means seeing every password. Before

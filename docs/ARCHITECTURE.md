@@ -42,6 +42,10 @@ without changing one call.
 connection to the display could also read the clipboard and take pictures of the screen. This way it needs no such
 connection, it looks the same everywhere, and it cannot paint a false password window.
 
+**The host connects, the extension speaks.** An extension with the network in its sandbox could reach everything, the router included. So the sandbox stays closed,
+and the host makes each connection, to the servers that the extension named. It does the encryption too, since that is what proves who is at the other end. What is said
+inside, it passes on without reading: understanding what a server sends is where mistakes are dangerous, and it happens in the sandbox.
+
 **Lines of JSON on standard input and output.** The host made the pipe, so it knows who is at the other end without asking, and nobody
 else can join. Any language can do it. A bus name could be claimed by another program, and programs without a sandbox can
 pretend to be each other there.
