@@ -28,7 +28,7 @@ jobs:
           D=$(curl -fsSL https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p')
           [ -n "$D" ] || { echo "::error::could not read approved_date from zohara-pipeline"; exit 1; }
           echo "Server = https://archive.archlinux.org/repos/$D/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
-          n=0; until pacman -Syyuu --noconfirm --needed git github-cli dbus xorg-server-xvfb xdotool imagemagick ttf-dejavu adwaita-icon-theme; do n=$((n+1)); [ $n -lt 5 ]; sleep 15; done
+          n=0; until pacman -Syyuu --noconfirm --needed git github-cli dbus xorg-server-xvfb xdotool imagemagick ttf-dejavu adwaita-icon-theme python; do n=$((n+1)); [ $n -lt 5 ]; sleep 15; done
       - uses: actions/checkout@v4
       - name: The builds that are not published yet
         if: ${{ github.ref_name != 'main' }}
