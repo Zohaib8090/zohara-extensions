@@ -1,0 +1,36 @@
+name: Keyboard themes from the channel
+
+# The keyboard with a theme as people have it: the desktop and the themes come from the alpha channel. It publishes nothing.
+
+on:
+  push:
+    branches: [keyboard-theme-fix]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keyboard:
+    name: As it is on a computer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+      # Sway's program asks for a right that an ordinary container does not give
+      options: --privileged
+    steps:
+      - name: Arch as it is on users' computers
+        run: |
+          D=$(curl -fsSL https://raw.githubusercontent.com/Zohaib8090/zohara-pipeline/main/manifest.json | sed -n 's/.*"approved_date": *"\([0-9/]*\)".*/\1/p')
+          [ -n "$D" ] || { echo "::error::could not read approved_date from zohara-pipeline"; exit 1; }
+          echo "Server = https://archive.archlinux.org/repos/$D/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          n=0; until pacman -Syyuu --noconfirm --needed git dbus sway grim imagemagick ttf-dejavu adwaita-icon-theme; do n=$((n+1)); [ $n -lt 5 ]; sleep 15; done
+      - uses: actions/checkout@v4
+      - run: bash tests/keyboard-from-channel.sh pictures
+      - name: The pictures, for whoever cannot fetch them
+        if: ${{ !cancelled() }}
+        run: |
+          cd pictures
+          for p in *.png; do echo "PICTURE $p $(magick "$p" -quality 80 jpg:- | base64 -w0)"; done
+          tail -n 30 *.log
