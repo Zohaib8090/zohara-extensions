@@ -505,6 +505,18 @@ mod tests {
         );
     }
 
+    /// `check` looks for the calls of this list in a program, so it has to have all of them.
+    #[test]
+    fn the_list_of_calls_is_what_the_host_answers() {
+        use zohara_extension_protocol::permissions::CALLS;
+        let source = include_str!("hub.rs").split("mod tests").next().unwrap();
+        for call in CALLS {
+            let (api, version, name) = split_call(call).unwrap();
+            assert!(source.contains(&format!("(\"{api}\", {version}, \"{name}\") =>")), "{call}");
+        }
+        assert_eq!(source.matches(", 1, \"").count(), CALLS.len(), "a call is missing in CALLS");
+    }
+
     #[test]
     fn nothing_works_without_permission() {
         let (mut hub, now) = (hub(), Instant::now());

@@ -39,18 +39,40 @@ picture store-1-offered
 
 echo "--- pressing Get and then Remove on the first one, with the Store as administrator"
 first=$(pacman -Ssq '^zohara-extension-' | grep -v keyboard | sort | head -1)
-press() { xdotool mousemove 532 268 click 1; } # where its button is in a window of this size
+# where its button is in a window of this size, and Install in the window that asks
+press() { xdotool mousemove 532 268 click 1; }
+install() { xdotool mousemove ${INSTALL:-672 836} click 1; }
 is_there() { pacman -Q "$first" > /dev/null 2>&1; }
+choices=$XDG_CONFIG_HOME/zohara/extensions.json
 press
+sleep 3
+picture store-2-asks
+if is_there; then echo "It was installed without a question"; exit 1; fi
+xdotool key Escape
+sleep 2
+if is_there || grep -q allow "$choices"; then echo "Cancel did something"; exit 1; fi
+press
+sleep 2
+# shellcheck disable=SC2086
+install
 for _ in $(seq 40); do is_there && break; sleep 1; done
 sleep 4
-picture store-2-installed
+picture store-3-installed
 is_there || { cat /tmp/store.log; exit 1; }
+cat "$choices"
+# it has what its extension.json declares, and is off
+python3 - "$choices" /usr/share/zohara/extensions/os.zohara.stream-chat/extension.json <<'PY'
+import json, sys
+choice = json.load(open(sys.argv[1]))["extensions"]["os.zohara.stream-chat"]
+assert choice == {"on": False, "allow": sorted(json.load(open(sys.argv[2]))["needs"]), "asked": sorted(json.load(open(sys.argv[2]))["needs"])}, choice
+PY
+xdotool key Escape
+sleep 1
 press
 for _ in $(seq 30); do is_there || break; sleep 1; done
 sleep 3
-picture store-3-removed
-if is_there; then echo "Remove did nothing"; exit 1; fi
+picture store-4-removed
+if is_there || grep -q stream-chat "$choices"; then echo "Remove did nothing"; exit 1; fi
 
 echo "--- all of them"
 # shellcheck disable=SC2046

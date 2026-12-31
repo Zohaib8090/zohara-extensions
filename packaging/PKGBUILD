@@ -13,6 +13,15 @@ makedepends=(cargo libxkbcommon)
 # not lto: the C part of the encryption library would come out in a form that the Rust linker cannot read
 options=(!debug !lto)
 
+# What an extension declares in extension.json goes on its package, where the Store reads it before anything is downloaded. The package is not
+# made when the program uses something that is not declared.
+_declare() {
+  local program="$startdir/../target/release/zohara-extensions" all
+  "$program" check --apis "$startdir/../data/api.json" "$1"
+  all=$("$program" permissions "$1")
+  mapfile -t provides <<< "$all"
+}
+
 build() {
   cd "$startdir/.."
   cargo build --release --locked
@@ -38,6 +47,7 @@ package_zohara-extension-touch-controls() {
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.touch-controls"
   install -Dm755 target/release/touch-controls -t "$to/"
   install -Dm644 extensions/touch-controls/extension.json -t "$to/"
+  _declare "$to"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
   install -Dm644 crates/protocol/src/icons-license.txt "$pkgdir/usr/share/licenses/$pkgname/tabler-icons.txt"
 }
@@ -50,6 +60,7 @@ _keyboard_theme() {
   # the switch in Settings that turns extensions on comes with this
   depends=("zohara-extensions>=0.3.0")
   install -Dm644 "$from/extension.json" "$from/theme.json" -t "$to/"
+  _declare "$to"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }
 
@@ -64,5 +75,6 @@ package_zohara-extension-stream-chat() {
   local to="$pkgdir/usr/share/zohara/extensions/os.zohara.stream-chat"
   install -Dm755 target/release/stream-chat -t "$to/"
   install -Dm644 extensions/stream-chat/extension.json extensions/stream-chat/services.json -t "$to/"
+  _declare "$to"
   install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname/"
 }

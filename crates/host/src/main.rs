@@ -4,6 +4,7 @@ use std::process::ExitCode;
 use zohara_extension_protocol::apis::Apis;
 use zohara_extension_protocol::choices;
 use zohara_extension_protocol::manifest::Manifest;
+use zohara_extension_protocol::permissions;
 use zohara_extensions::host::{Setup, run};
 use zohara_extensions::network::StandIn;
 
@@ -13,6 +14,8 @@ const HELP: &str = "Zohara Extensions. Settings starts this; you only need it to
 
   zohara-extensions run          start the extensions that are on in Settings, unless all of them are off
   zohara-extensions check DIR    say what is wrong with an extension
+  zohara-extensions permissions DIR
+                               what an extension declares, one a line, as its package has to carry it
   zohara-extensions try DIR      run one extension with everything it asks for allowed, until Ctrl+C
 
   --apis FILE         another api.json
@@ -69,7 +72,24 @@ fn start() -> Result<(), String> {
                     return Err(format!("there is no {api} with version {version}"));
                 }
             }
+            if let Some(program) = &m.run {
+                let bytes = std::fs::read(Path::new(folder).join(program)).map_err(|e| format!("{program}: {e}"))?;
+                let missing = permissions::undeclared(&m, &bytes);
+                if !missing.is_empty() {
+                    return Err(format!(
+                        "{program} uses {}, which extension.json does not declare",
+                        missing.join(" and ")
+                    ));
+                }
+            }
             println!("{} {} is fine", m.name, m.version);
+            Ok(())
+        }
+        ["permissions", folder] => {
+            // only extension.json: the package is told before its program is in place
+            let file = Path::new(folder).join(zohara_extension_protocol::manifest::FILE);
+            let json = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            println!("{}", permissions::provides(&Manifest::parse(&json)?).join("\n"));
             Ok(())
         }
         ["try", folder] => {

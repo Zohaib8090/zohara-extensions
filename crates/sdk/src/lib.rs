@@ -113,6 +113,8 @@ impl<W: Write> Extension<W> {
     /// Makes any call, also one that has no function here. Gives its number.
     pub fn call(&mut self, call: &str, with: impl Serialize) -> Result<u64> {
         self.calls += 1;
+        // the name stays readable in the finished program, for `zohara-extensions check`
+        let call = std::hint::black_box(call);
         let call = Call { id: self.calls, call: call.into(), with: serde_json::to_value(with)? };
         let mut line = serde_json::to_vec(&call)?;
         line.push(b'\n');

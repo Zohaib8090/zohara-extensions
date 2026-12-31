@@ -78,7 +78,7 @@ autostart folder; switching off removes the entry and the host ends itself. A mi
   "format": 1,
   "enabled": true,
   "extensions": {
-    "os.zohara.touch-controls": { "on": true, "allow": ["overlay", "keys"] }
+    "os.zohara.touch-controls": { "on": true, "allow": ["overlay", "keys"], "asked": ["overlay", "keys"] }
   }
 }
 ```

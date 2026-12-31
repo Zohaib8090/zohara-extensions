@@ -83,6 +83,9 @@ impl Manifest {
         if m.keyboard_theme.is_some() && m.all().next().is_some() {
             return Err("a keyboard theme uses no API: it has neither needs nor can-use".into());
         }
+        if m.run.is_some() && m.all().next().is_none() {
+            return Err("it declares no permission: needs or can-use has to name each API that it uses".into());
+        }
         if let Some(both) = m.needs.keys().find(|api| m.can_use.contains_key(*api)) {
             return Err(format!("{both} is in both needs and can-use"));
         }
@@ -165,6 +168,8 @@ mod tests {
         {
             assert!(Manifest::parse(&theme.replace("\"format\"", more)).is_err(), "{more}");
         }
+        let silent = GOOD.replace(r#","needs":{"overlay":1},"can-use":{"keys":1}"#, "");
+        assert!(Manifest::parse(&silent).unwrap_err().starts_with("it declares no permission"));
         assert!(Manifest::parse(&theme.replace("theme.json", "../theme.json")).is_err());
         assert!(Manifest::parse(&GOOD.replace("\"run\":\"hello\",", "")).is_err(), "neither of the two");
     }
