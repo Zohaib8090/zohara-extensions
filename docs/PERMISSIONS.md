@@ -1,7 +1,19 @@
 # Permissions, and what could go wrong
 
-A new extension may do nothing. The person allows each permission in Settings, and can take it back at any time; it stops at once, without
-a restart. The host checks every single call.
+Every extension declares what it uses in its `extension.json`: `needs`, `can-use`, and `hosts` for the internet. There is no second file: a separate list
+could say something else than the one the host goes by.
+
+1. **Before the installation** the Store shows that list, before the password and before anything is downloaded. The build copies the declaration onto the package
+   as `provides` (`zohara-needs-keys=1`), so it is in the package list that the computer already has. Cancel installs nothing. What `can-use` names can be left out there.
+2. **Installed is not on.** The extension stays off until it is turned on in Settings. Settings does not ask again about what the Store asked; it asks about an extension
+   that came another way.
+3. **An update that asks for more** does not get it. The extension goes on with what it had, and Settings says so until it is decided.
+4. **At any time** a permission can be taken back in Settings; it stops at once, without a restart. The host checks every single call.
+
+**What is not declared is refused**, in two places. `zohara-extensions check` looks for the names of the calls in the program, and no package is made when one is there that
+`extension.json` does not declare. A program could hide the name; so the host refuses every undeclared call while it runs, whatever is allowed in Settings.
+
+What stays possible: an update that speaks with another server under the internet permission it already has. It is in the list of servers in Settings, but nobody is asked.
 
 ## Who we protect against
 
