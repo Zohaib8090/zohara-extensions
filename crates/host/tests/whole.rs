@@ -516,6 +516,47 @@ fn one_that_crashes_is_started_three_times_and_one_that_floods_is_stopped() {
     wait("their sandboxes are gone", || w.processes().len() == 1);
 }
 
+/// What an extension uses has to be in its extension.json: the build finds what is not, and while it runs the host says no.
+#[test]
+fn what_is_not_declared_is_refused() {
+    let script = r#"read access; echo "$access" > /data/said
+echo '{"id":1,"call":"network/1.open","with":{"link":"a","host":"example.org"}}'
+while read line; do echo "$line" >> /data/said; done"#;
+    let mut w = World::new("undeclared", true).with_touch_controls().with_stream_chat(&TWITCH);
+    w = w.with_script("org.example.sly", script);
+    let says = |word: &str, id: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_zohara-extensions"));
+        let out = c.args([word, "--apis"]).arg(Path::new(REPOSITORY).join("data/api.json"));
+        let out = out.arg(w.folder.join("extensions").join(id)).output().unwrap();
+        let text = if out.status.success() { out.stdout } else { out.stderr };
+        (out.status.success(), String::from_utf8(text).unwrap().trim().to_owned())
+    };
+    let change = |id: &str, from: &str, to: &str| {
+        let file = w.folder.join("extensions").join(id).join("extension.json");
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(&file, text.replace(from, to)).unwrap();
+    };
+    assert!(says("check", TOUCH).0 && says("check", CHAT).0, "{:?} {:?}", says("check", TOUCH), says("check", CHAT));
+    assert_eq!(
+        says("permissions", TOUCH).1,
+        "zohara-permissions=1\nzohara-needs-keys=1\nzohara-needs-overlay=1\nzohara-can-use-pointer=1"
+    );
+    change(TOUCH, r#""pointer": 1"#, "");
+    change(CHAT, r#""text": 1, "#, "");
+    let refused = |what: &str| (false, format!("zohara-extensions: {what}, which extension.json does not declare"));
+    assert_eq!(says("check", TOUCH), refused("touch-controls uses pointer/1"));
+    assert_eq!(says("check", CHAT), refused("stream-chat uses text/1"));
+    assert_eq!(says("check", "org.example.sly"), refused("run uses network/1"));
+
+    // whatever is allowed in Settings
+    w.allow("org.example.sly", &["overlay", "keys", "network"]);
+    w.start();
+    let said = || w.kept("org.example.sly", "said");
+    wait("an answer", || said().contains("\"answer\":1"));
+    assert!(said().contains("extension.json does not name network with version 1"), "{}", said());
+}
+
 /// The example in the documentation, word for word.
 #[test]
 fn the_python_example_works() {

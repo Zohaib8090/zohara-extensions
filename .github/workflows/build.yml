@@ -5,8 +5,8 @@ name: Build Zohara Extensions
 
 on:
   push:
-    # extensions-alpha only to try the build: nothing but main can be published
-    branches: [main, extensions-alpha]
+    # extension-permissions only to try the build: nothing but main can be published
+    branches: [main, extension-permissions]
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
@@ -55,6 +55,15 @@ jobs:
         run: |
           pacman -U --noconfirm packaging/*.pkg.tar.zst
           for e in /usr/share/zohara/extensions/*; do zohara-extensions check "$e"; done
+      - name: Each package says which permissions its extension declares
+        run: |
+          for e in /usr/share/zohara/extensions/*; do
+            package=$(pacman -Qqo "$e/extension.json")
+            zohara-extensions permissions "$e" | sort > /tmp/declared
+            LC_ALL=C pacman -Qi "$package" | sed -n 's/^Provides *: //p' | tr -s ' ' '\n' | sort > /tmp/carried
+            echo "$package: $(tr '\n' ' ' < /tmp/carried)"
+            diff /tmp/declared /tmp/carried
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: zohara-extensions-arch-x86_64

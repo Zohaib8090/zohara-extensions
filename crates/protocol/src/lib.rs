@@ -8,6 +8,7 @@ pub mod keys;
 pub mod manifest;
 pub mod network;
 pub mod overlay;
+pub mod permissions;
 pub mod pointer;
 pub mod text;
 
