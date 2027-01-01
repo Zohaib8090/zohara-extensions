@@ -42,12 +42,10 @@ jobs:
           su builder -c 'cargo test --locked'
       - name: Build
         run: |
-          base=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-          [ -n "$base" ] || { echo "::error::no version in Cargo.toml"; exit 1; }
-          # with the time of the build, so that each one is an update to the last
-          version=$base.$(date -u +%Y%m%d%H%M)
+          # the Zohara release, and the time of the build, so that each one is an update to the last
+          release=$(date -u +%Y%m%d%H%M)
           cd packaging
-          su builder -c "_PKGVER=$version makepkg --noconfirm"
+          su builder -c "_PKGREL=$release makepkg --noconfirm"
           ls -l ./*.pkg.tar.zst
           # the program, the touch controls, Stream chat and one for each theme
           [ "$(ls ./*.pkg.tar.zst | wc -l)" = $((3 + $(ls ../keyboard-themes | wc -l))) ]

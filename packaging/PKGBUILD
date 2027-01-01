@@ -4,8 +4,10 @@ pkgbase=zohara-extensions
 # the folders of keyboard-themes: each is an extension, and a package, of its own
 _themes=(big-print blueprint crossword desk-keys green-screen quiet truck-art typewriter)
 pkgname=(zohara-extensions zohara-extension-touch-controls zohara-extension-stream-chat "${_themes[@]/#/zohara-extension-keyboard-}")
-pkgver=${_PKGVER:-0.3.0}
-pkgrel=1
+# Version: pkgver is the Zohara release in VERSION; pkgrel is the date and time of the build (UTC), so it shows as
+# 1.2.0-202701010600. Change VERSION only after that release has gone to stable.
+pkgver=${_PKGVER:-$(cat "$startdir/../VERSION")}
+pkgrel=${_PKGREL:-1}
 arch=(x86_64)
 url="https://github.com/Zohaib8090/zohara-extensions"
 license=(MIT)
