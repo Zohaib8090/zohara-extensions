@@ -26,6 +26,7 @@ _declare() {
 
 build() {
   cd "$startdir/.."
+  export ZOHARA_VERSION="$pkgver-$pkgrel"
   cargo build --release --locked
 }
 

@@ -100,7 +100,7 @@ fn start() -> Result<(), String> {
             run(Setup { apis: apis()?, extensions: folder, choices: None, stand_in: options.stand_in.clone() })
         }
         ["--version"] => {
-            println!("zohara-extensions {}", env!("CARGO_PKG_VERSION"));
+            println!("zohara-extensions {}", option_env!("ZOHARA_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")));
             Ok(())
         }
         ["--help"] => {
